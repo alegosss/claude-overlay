@@ -96,6 +96,9 @@ pub fn tr(lang: u8) -> Tr {
         min1: s("1 min", "1 min"),
         next_steps: s("I Claudeovi prijedlozi na kraju odgovora", "Claude's end-of-turn suggestions too"),
         next_hint: s("Pitanje s gumbima koje Claude postavi kad završi (desktop aplikacija)", "The question with buttons Claude asks when it finishes (desktop app)"),
+        context: s("Claude je napisao", "Claude wrote"),
+        answer_btn: s("Odgovori", "Answer"),
+        hand_back: s("Odgovori u Claudeu", "Answer in Claude"),
         dismiss: s("Klikni za zatvaranje", "Click to dismiss"),
     }
 }
@@ -287,9 +290,9 @@ pub fn question_hint(lang: u8, n_opts: usize, multi: bool) -> String {
 
 pub fn handback_hint(lang: u8, minutes: u64) -> String {
     if lang == 0 {
-        format!("Bez odgovora {minutes} min → pitanje se vraća u Claude aplikaciju")
+        format!("Bez odgovora {minutes} min → vraća se u Claude")
     } else {
-        format!("No answer in {minutes} min → handed back to the Claude app")
+        format!("No answer in {minutes} min → back to Claude")
     }
 }
 

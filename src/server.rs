@@ -124,6 +124,17 @@ fn route(state: &Shared, method: &Method, url: &str, body: &str) -> (u16, String
                     st.settings.save();
                     let _ = slint::invoke_from_event_loop(crate::win::restart);
                 }
+                "autostart" => {
+                    crate::win::set_autostart(arg == "1");
+                    st.autostart = crate::win::autostart_on();
+                    return (200, json!({ "on": st.autostart }).to_string(), true, false);
+                }
+                "park" => {
+                    st.park();
+                }
+                "focus" => {
+                    st.focus_pending(arg);
+                }
                 "pin" => {
                     let id = arg.to_string();
                     if let Some(p) = st.pinned.iter().position(|x| *x == id) {

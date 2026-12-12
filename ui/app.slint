@@ -15,6 +15,8 @@ export struct SessionRow {
     stuck: bool,  // working but silent for a long time
     slot: int,    // row position in the list (rows slide there)
     pinned: bool,
+    preview: string,   // Claude's last reply (shown on hover)
+    can-answer: bool,  // a question from it waits in the overlay
 }
 
 export struct RingData {
@@ -130,6 +132,9 @@ export struct Tr {
     min1: string,
     next-steps: string,
     next-hint: string,
+    context: string,
+    answer-btn: string,
+    hand-back: string,
 }
 
 export global Theme {
@@ -162,6 +167,7 @@ export global Theme {
     out property <color> red: dark ? #ff8f8f : #b02222;
     out property <color> red-bg: dark ? #ff8f8f22 : #b0222214;
     out property <color> hover: dark ? #ffffff10 : #0000000a;
+    out property <color> popup: dark ? #26262c : #ffffff;
     out property <color> switch-off: dark ? #ffffff2a : #00000024;
 
     public pure function status-color(s: int) -> color {
@@ -481,6 +487,18 @@ component RingCard inherits Rectangle {
     }
 }
 
+component PhoneIcon inherits Path {
+    width: 10px;
+    height: 10px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M11 18h2";
+    stroke: Theme.accent;
+    stroke-width: 2px;
+    fill: transparent;
+    stroke-line-cap: round;
+}
+
 // Pulses three times around the window's edge (a notification).
 component Glow inherits Rectangle {
     in property <color> tint;
@@ -641,6 +659,7 @@ export component AppWindow inherits Window {
     in property <string> q-src;
     in property <string> q-header;
     in property <string> q-text;
+    in property <string> q-context; // Claude's text before the question
     in property <bool> q-multi;
     in property <bool> q-last;
     in property <[OptRow]> q-options;
@@ -706,6 +725,7 @@ export component AppWindow inherits Window {
     callback other-edited(string);
     callback send-question();
     callback open-session();
+    callback hand-back();
     callback allow();
     callback allow-always();
     callback deny();
@@ -722,6 +742,7 @@ export component AppWindow inherits Window {
     callback size-changed();
     callback drag();
     callback pin-clicked(int);
+    property <int> hover-i: -1;
     callback dismiss-alert();
     callback set-bool(string, bool);
     callback set-int(string, int);
@@ -792,6 +813,7 @@ export component AppWindow inherits Window {
                         max-width: 110px;
                         vertical-alignment: center;
                     }
+                    if a.remote: PhoneIcon { y: (parent.height - self.height) / 2; }
                     Text {
                         text: a.stuck ? a.label : a.line;
                         font-size: 11.5px;
@@ -840,6 +862,7 @@ export component AppWindow inherits Window {
                         horizontal-stretch: 0;
                         vertical-alignment: center;
                     }
+                    if root.top.remote: PhoneIcon { y: (parent.height - self.height) / 2; }
                     Text {
                         text: root.top.label;
                         font-size: 11px;
@@ -1146,13 +1169,21 @@ export component AppWindow inherits Window {
                                 overflow: elide;
                                 horizontal-stretch: 1;
                             }
-                            if s.dur == "": Text {
+                            if s.can-answer: Rectangle {
+                                horizontal-stretch: 0;
+                                width: at.preferred-width + 14px;
+                                height: 17px;
+                                border-radius: 8.5px;
+                                background: Theme.accent;
+                                at := Text { text: root.tr.answer-btn; font-size: 10.5px; font-weight: 700; color: Theme.on-accent; }
+                            }
+                            if !s.can-answer && s.dur == "": Text {
                                 text: s.ago;
                                 font-size: 11px;
                                 color: Theme.muted;
                                 horizontal-stretch: 0;
                             }
-                            if s.dur != "": HorizontalLayout {
+                            if !s.can-answer && s.dur != "": HorizontalLayout {
                                 spacing: 3px;
                                 horizontal-stretch: 0;
                                 Path {
@@ -1174,10 +1205,39 @@ export component AppWindow inherits Window {
                 }
                 sta := TouchArea {
                     mouse-cursor: pointer;
+                    changed has-hover => {
+                        if self.has-hover { root.hover-i = i; } else if root.hover-i == i { root.hover-i = -1; }
+                    }
                     clicked => { root.session-clicked(i); }
                     pointer-event(e) => {
                         if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { root.pin-clicked(i); }
                     }
+                }
+            }
+            // Claude's last reply, on hover over a finished session.
+            if root.hover-i >= 0 && root.hover-i < root.sessions.length && root.sessions[root.hover-i].preview != "": Rectangle {
+                property <SessionRow> r: root.sessions[root.hover-i];
+                property <bool> below: r.slot < root.sessions.length - 2 || r.slot == 0;
+                x: 8px;
+                width: parent.width - 16px;
+                height: min(pv.preferred-height + 18px, 150px);
+                y: below ? r.slot * 54px + 50px : r.slot * 54px - self.height + 4px;
+                border-radius: 9px;
+                background: Theme.popup;
+                border-width: 1px;
+                border-color: Theme.border;
+                drop-shadow-blur: 12px;
+                drop-shadow-color: #00000055;
+                drop-shadow-offset-y: 3px;
+                clip: true;
+                pv := Text {
+                    x: 10px;
+                    y: 9px;
+                    width: parent.width - 20px;
+                    text: r.preview;
+                    wrap: word-wrap;
+                    font-size: 11.5px;
+                    color: Theme.text;
                 }
             }
             }
@@ -1215,6 +1275,33 @@ export component AppWindow inherits Window {
                 padding: 14px;
                 padding-top: 12px;
                 spacing: 10px;
+                if root.q-context != "": VerticalLayout {
+                    spacing: 4px;
+                    Text { text: root.tr.context; font-size: 10px; font-weight: 700; color: Theme.muted; }
+                    Rectangle {
+                        border-radius: 8px;
+                        background: Theme.panel2;
+                        border-width: 1px;
+                        border-color: Theme.card-border;
+                        height: min(ctx.preferred-height + 16px, 120px);
+                        clip: true;
+                        cf := Flickable {
+                            x: 9px;
+                            y: 8px;
+                            width: parent.width - 18px;
+                            height: parent.height - 16px;
+                            content-width: self.width;
+                            content-height: ctx.preferred-height;
+                            ctx := Text {
+                                width: cf.width;
+                                text: root.q-context;
+                                wrap: word-wrap;
+                                font-size: 11.5px;
+                                color: Theme.muted;
+                            }
+                        }
+                    }
+                }
                 VerticalLayout {
                     spacing: 4px;
                     Text {
@@ -1366,11 +1453,25 @@ export component AppWindow inherits Window {
                         clicked => { root.open-session(); }
                     }
                 }
-                Text {
-                    text: root.q-hint;
-                    font-size: 11px;
-                    color: Theme.muted;
-                    wrap: word-wrap;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: root.q-hint;
+                        font-size: 11px;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    Btn {
+                        text: root.tr.hand-back;
+                        ghost: true;
+                        bold: false;
+                        font-size: 11.5px;
+                        height: 28px;
+                        horizontal-stretch: 0;
+                        clicked => { root.hand-back(); }
+                    }
                 }
             }
         }
@@ -1441,14 +1542,25 @@ export component AppWindow inherits Window {
                     horizontal-stretch: 1;
                     vertical-alignment: center;
                 }
-                Btn {
-                    text: root.tr.open-session;
-                    ghost: true;
-                    bold: false;
-                    font-size: 11.5px;
-                    height: 28px;
+                VerticalLayout {
+                    spacing: 2px;
                     horizontal-stretch: 0;
-                    clicked => { root.open-session(); }
+                    Btn {
+                        text: root.tr.open-session;
+                        ghost: true;
+                        bold: false;
+                        font-size: 11.5px;
+                        height: 26px;
+                        clicked => { root.open-session(); }
+                    }
+                    Btn {
+                        text: root.tr.hand-back;
+                        ghost: true;
+                        bold: false;
+                        font-size: 11.5px;
+                        height: 26px;
+                        clicked => { root.hand-back(); }
+                    }
                 }
             }
         }

@@ -186,6 +186,8 @@ pub struct Session {
     pub remote: bool,
     /// When the current piece of work started (prompt sent).
     pub busy_since: Option<Instant>,
+    /// Claude's last reply, a few lines of it (preview on hover, question context).
+    pub last_msg: String,
 }
 
 pub struct Question {
@@ -215,6 +217,11 @@ pub struct Pending {
     pub id: u64,
     /// An end-of-turn suggestion (the answer goes back through the Stop hook).
     pub next: bool,
+    /// What led to the question (Claude's reply before it), shown above it.
+    pub context: String,
+    /// Put aside ("Open session"): still waiting, not shown until picked
+    /// again from the session list.
+    pub parked: bool,
     pub session_id: String,
     pub last_poll: Instant,
     pub answer: Option<Value>,
@@ -272,10 +279,17 @@ impl State {
     }
 
     pub fn open_pending(&self) -> Option<&Pending> {
-        self.pending.iter().find(|p| p.answer.is_none())
+        self.pending.iter().find(|p| p.answer.is_none() && !p.parked)
     }
     pub fn open_pending_mut(&mut self) -> Option<&mut Pending> {
-        self.pending.iter_mut().find(|p| p.answer.is_none())
+        self.pending.iter_mut().find(|p| p.answer.is_none() && !p.parked)
+    }
+    /// "Open session": set the shown question aside (it keeps waiting).
+    /// Returns its session id.
+    pub fn park(&mut self) -> Option<String> {
+        let p = self.open_pending_mut()?;
+        p.parked = true;
+        Some(p.session_id.clone())
     }
     /// Whether the overlay should be on screen now.
     pub fn visible(&self) -> bool {
@@ -291,7 +305,7 @@ impl State {
     }
 
     pub fn open_count(&self) -> usize {
-        self.pending.iter().filter(|p| p.answer.is_none()).count()
+        self.pending.iter().filter(|p| p.answer.is_none() && !p.parked).count()
     }
 
     pub fn session(&self, id: &str) -> Option<&Session> {
@@ -318,6 +332,7 @@ impl State {
             updated: Instant::now(),
             remote: false,
             busy_since: None,
+            last_msg: String::new(),
         });
         self.sessions.last_mut().unwrap()
     }
@@ -471,9 +486,18 @@ impl State {
         } else {
             None
         };
+        let last_reply = p["last_assistant_message"].as_str().map(|m| clean_reply(m, 700));
         let lang = self.settings.lang;
         let s = self.upsert(sid, cwd, entry);
         let prev = s.status;
+        if let Some(m) = last_reply.clone().filter(|m| !m.is_empty()) {
+            s.last_msg = m;
+        }
+        let mut context = s.last_msg.clone();
+        if event == "PreToolUse" && tool == "AskUserQuestion" {
+            // What Claude wrote just before asking, from the transcript.
+            context = p["transcript_path"].as_str().map(last_text_in_transcript).unwrap_or_default();
+        }
         let mut new_pending: Option<PendingKind> = None;
 
         match event {
@@ -599,9 +623,23 @@ impl State {
             let id = self.next_id;
             self.next_id += 1;
             let next = event == "Stop";
-            self.pending.push_back(Pending { id, next, session_id: sid.to_string(), last_poll: Instant::now(), answer: None, kind });
+            self.pending.push_back(Pending { id, next, context, parked: false, session_id: sid.to_string(), last_poll: Instant::now(), answer: None, kind });
             id
         })
+    }
+
+    /// Brings a session's waiting question to the front, so the overlay shows
+    /// it now. Returns false if the session has none waiting here.
+    pub fn focus_pending(&mut self, sid: &str) -> bool {
+        let Some(i) = self.pending.iter().position(|p| p.session_id == sid && p.answer.is_none()) else { return false };
+        let mut p = self.pending.remove(i).unwrap();
+        p.parked = false;
+        self.pending.push_front(p);
+        true
+    }
+
+    pub fn has_pending(&self, sid: &str) -> bool {
+        self.pending.iter().any(|p| p.session_id == sid && p.answer.is_none())
     }
 
     /// The hook polls for its answer. Some(answer) once given, None while
@@ -760,6 +798,63 @@ pub fn short(s: &str, max: usize) -> String {
     let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
     out.push('…');
     out
+}
+
+/// The newest text Claude wrote in this turn, read from the end of the
+/// session's transcript (JSON lines), cleaned like a reply.
+fn last_text_in_transcript(path: &str) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else { return String::new() };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = len.saturating_sub(400_000);
+    if f.seek(SeekFrom::Start(start)).is_err() {
+        return String::new();
+    }
+    let mut buf = Vec::new();
+    if f.read_to_end(&mut buf).is_err() {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&buf);
+    for line in text.lines().rev() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        // Stop at the user's own prompt: older text belongs to another turn.
+        if v["type"] == "user" && v["message"]["content"].is_string() {
+            break;
+        }
+        if v["type"] != "assistant" {
+            continue;
+        }
+        if let Some(parts) = v["message"]["content"].as_array() {
+            let t: Vec<&str> = parts.iter().filter(|c| c["type"] == "text").filter_map(|c| c["text"].as_str()).collect();
+            if !t.is_empty() {
+                return clean_reply(&t.join("\n"), 700);
+            }
+        }
+    }
+    String::new()
+}
+
+/// Claude's reply as plain text: no code blocks or markdown marks, list
+/// items as "•", at most `max` characters.
+pub fn clean_reply(s: &str, max: usize) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut in_code = false;
+    for line in s.lines() {
+        let t = line.trim();
+        if t.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code || t.is_empty() || t.starts_with('|') {
+            continue;
+        }
+        let mut l = t.trim_start_matches('#').trim().replace("**", "").replace('`', "");
+        if let Some(rest) = l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")) {
+            l = format!("• {rest}");
+        }
+        out.push(l);
+    }
+    short(&out.join("\n"), max)
 }
 
 fn first_line(s: &str, max: usize) -> String {

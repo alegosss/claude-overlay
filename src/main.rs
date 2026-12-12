@@ -382,6 +382,8 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
             stuck,
             slot: slot_of(i),
             pinned: st.pinned.contains(&s.id),
+            preview: if s.status == model::DONE { s.last_msg.clone().into() } else { SharedString::new() },
+            can_answer: st.has_pending(&s.id),
         }
     };
     let rows: Vec<SessionRow> = vis.iter().map(|&i| make_row(i)).collect();
@@ -446,6 +448,7 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
                 app.set_q_src(ssrc);
                 app.set_q_header(i18n::question_header(lang, &q.header, *idx, questions.len()).into());
                 app.set_q_text(q.question.clone().into());
+                app.set_q_context(p.context.clone().into());
                 app.set_q_multi(q.multi);
                 app.set_q_last(*idx + 1 == questions.len());
                 let opts: Vec<OptRow> = q
@@ -682,9 +685,19 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
     // Clicking a session brings its app to the front.
     {
         let st = state.clone();
+        let weak = app.as_weak();
         app.on_session_clicked(move |i| {
-            let s = st.lock().unwrap();
-            if let Some(sess) = s.shown.get(i as usize).and_then(|id| s.session(id)) {
+            let mut s = st.lock().unwrap();
+            let Some(id) = s.shown.get(i as usize).cloned() else { return };
+            // A question waiting here: show it in the overlay. Otherwise
+            // bring the session's app to the front.
+            if s.focus_pending(&id) {
+                s.in_settings = false;
+                drop(s);
+                if let Some(app) = weak.upgrade() {
+                    refresh(&app, &st);
+                }
+            } else if let Some(sess) = s.session(&id) {
                 win::focus_app(&sess.entry, &sess.cwd);
             }
         });
@@ -706,7 +719,14 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
         });
     }
     app.on_send_question(act(app, state, |s| s.send_question()));
+    // "Open session": bring the app up, keep the question waiting here.
     app.on_open_session(act(app, state, |s| {
+        if let Some(sess) = s.park().and_then(|id| s.session(&id)) {
+            win::focus_app(&sess.entry, &sess.cwd);
+        }
+    }));
+    // "Answer in Claude": hand the question back to Claude's own dialog.
+    app.on_hand_back(act(app, state, |s| {
         if let Some(sess) = s.hand_back().and_then(|id| s.session(&id)) {
             win::focus_app(&sess.entry, &sess.cwd);
         }
