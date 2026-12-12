@@ -167,6 +167,11 @@ pub enum Activity {
     Permission(String),
     Done(String),
     Error(String),
+    /// The turn ended but background work (a shell command, a subagent) is
+    /// still running and will wake the session: (what, how many).
+    Background(String, usize),
+    /// Nothing running now, but a scheduled wake-up (/loop, cron) is set.
+    Scheduled,
 }
 
 pub const RUNNING: i32 = 0;
@@ -585,10 +590,27 @@ impl State {
                     other_sel: vec![false],
                 });
             }
+            "Stop" if p["background_tasks"].as_array().is_some_and(|a| !a.is_empty()) => {
+                // Not done: it waits for its own background work, which will
+                // wake it again.
+                let tasks = p["background_tasks"].as_array().unwrap();
+                let t = &tasks[0];
+                let what = [&t["description"], &t["command"]]
+                    .iter()
+                    .filter_map(|v| v.as_str())
+                    .find(|v| !v.trim().is_empty())
+                    .unwrap_or("")
+                    .to_string();
+                s.status = RUNNING;
+                s.activity = Activity::Background(short(&what, 80), tasks.len());
+            }
             "Stop" => {
                 s.status = DONE;
                 let last = p["last_assistant_message"].as_str().unwrap_or("");
                 s.activity = Activity::Done(first_line(last, 90));
+                if p["session_crons"].as_array().is_some_and(|a| !a.is_empty()) {
+                    s.activity = Activity::Scheduled;
+                }
             }
             "StopFailure" => {
                 s.status = ERROR;

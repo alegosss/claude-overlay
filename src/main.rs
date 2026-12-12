@@ -361,7 +361,10 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     let make_row = |i: usize| {
         let s = &st.sessions[i];
         let quiet = s.updated.elapsed().as_secs();
-        let stuck = s.status == model::RUNNING && stuck_after.is_some_and(|t| quiet >= t);
+        // Waiting for its own background work is not being stuck.
+        let stuck = s.status == model::RUNNING
+            && !matches!(s.activity, model::Activity::Background(..))
+            && stuck_after.is_some_and(|t| quiet >= t);
         let dur = match s.busy_since {
             Some(b) if show_dur && s.status <= model::WAITING && b.elapsed().as_secs() >= 60 => i18n::duration(b.elapsed().as_secs()),
             _ => String::new(),

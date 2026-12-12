@@ -329,6 +329,16 @@ pub fn activity(lang: u8, a: &crate::model::Activity) -> String {
         Done(t) if !t.is_empty() => t.clone(),
         Done(_) => if hr { "Završila odgovor".into() } else { "Finished".into() },
         Error(t) => error_text(hr, t),
+        Background(what, n) => {
+            let more = if *n > 1 { format!(" (+{})", n - 1) } else { String::new() };
+            match (hr, what.is_empty()) {
+                (true, false) => format!("Čeka pozadinski zadatak: {what}{more}"),
+                (true, true) => format!("Čeka pozadinski zadatak{more}"),
+                (false, false) => format!("Waiting for background task: {what}{more}"),
+                (false, true) => format!("Waiting for a background task{more}"),
+            }
+        }
+        Scheduled => if hr { "Gotovo · zakazano je ponovno buđenje".into() } else { "Done · a wake-up is scheduled".into() },
         Tool { tool, arg, desc } => tool_line(hr, tool, arg, desc),
     }
 }
