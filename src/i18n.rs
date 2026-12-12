@@ -94,6 +94,8 @@ pub fn tr(lang: u8) -> Tr {
         auto_collapse: s("Automatski smanji kad miš ode", "Collapse when the mouse leaves"),
         s30: s("30 s", "30 s"),
         min1: s("1 min", "1 min"),
+        next_steps: s("I Claudeovi prijedlozi na kraju odgovora", "Claude's end-of-turn suggestions too"),
+        next_hint: s("Pitanje s gumbima koje Claude postavi kad završi (desktop aplikacija)", "The question with buttons Claude asks when it finishes (desktop app)"),
         dismiss: s("Klikni za zatvaranje", "Click to dismiss"),
     }
 }

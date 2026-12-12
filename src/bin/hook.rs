@@ -136,9 +136,12 @@ fn main() {
     let tool = payload["tool_name"].as_str().unwrap_or("");
     let is_question = event == "PreToolUse" && tool == "AskUserQuestion";
     let is_permission = event == "PermissionRequest" && tool != "AskUserQuestion";
+    // The turn ends: if it ended with a suggestion (desktop app), the overlay
+    // may ask it; the answer makes Claude carry on with it.
+    let is_stop = event == "Stop";
     let body = json!({ "entry": entry(), "payload": payload }).to_string();
 
-    if !is_question && !is_permission {
+    if !is_question && !is_permission && !is_stop {
         let _ = http(&s, "POST", "/event", &body, Duration::from_millis(500));
         return;
     }
@@ -181,7 +184,14 @@ fn main() {
         return;
     }
 
-    let out = if is_question {
+    let out = if is_stop {
+        let Some((q, a)) = answer["answers"].as_object().and_then(|m| m.iter().next()) else { return };
+        let a = a.as_str().unwrap_or("");
+        json!({
+            "decision": "block",
+            "reason": format!("The user answered your question \"{q}\" with: \"{a}\" (they picked it in the Claude overlay, which works like your own next-step buttons). Treat it as the user's reply and continue.")
+        })
+    } else if is_question {
         let mut input = payload["tool_input"].clone();
         if !input.is_object() {
             return;

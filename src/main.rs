@@ -5,6 +5,7 @@
 
 mod i18n;
 mod model;
+mod rc;
 mod server;
 mod win;
 
@@ -40,6 +41,7 @@ fn main() {
     app.set_flag_hr(flag(include_bytes!("../ui/img/hr.rgba")));
     wire_callbacks(&app, &state);
     server::start(state.clone(), app.as_weak());
+    rc::start(state.clone(), app.as_weak());
     {
         let weak = app.as_weak();
         let st = state.clone();
@@ -297,6 +299,7 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     app.set_s_weekly(st.settings.weekly as i32);
     app.set_s_auto_collapse(st.settings.auto_collapse as i32);
     app.set_s_filter(st.settings.filter as i32);
+    app.set_s_next(st.settings.next_steps);
     app.set_win_width(st.settings.width_px());
     // In a bottom corner the overlay grows upwards: the arrows follow.
     app.set_grows_up(if st.settings.free_move { st.settings.pos_bottom } else { st.settings.corner >= 2 });
@@ -368,7 +371,7 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
                 model::short(&i18n::activity(lang, &s.activity), 120).into()
             },
             ago: i18n::ago(lang, quiet).into(),
-            remote: s.remote,
+            remote: s.remote || st.rc_ids.contains(&s.id),
             dur: dur.into(),
             stuck,
             slot: slot_of(i),
@@ -569,6 +572,7 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
             "limit-warn" => st.limit_warn = v,
             "limit-eta" => st.limit_eta = v,
             "duration" => st.show_duration = v,
+            "next-steps" => st.next_steps = v,
             "autostart" => {
                 win::set_autostart(v);
                 s.autostart = win::autostart_on();

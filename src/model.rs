@@ -54,6 +54,7 @@ pub struct Settings {
     pub weekly: u8,               // weekly limit: 0 hidden, 1 expanded view, 2 also collapsed
     pub auto_collapse: u8,        // collapse after the mouse left: 0 off, 1 = 30 s, 2 = 1 min, 3 = 2 min
     pub filter: u8,               // 0 all, 1 VS Code, 2 Desktop, 3 CLI
+    pub next_steps: bool,         // answer Claude's end-of-turn suggestions too
 }
 
 impl Default for Settings {
@@ -61,7 +62,7 @@ impl Default for Settings {
         Settings { lang: 0, theme: 0, corner: 1, answer: true, wait: 1, sound: true, expanded: true, click_through: false, opacity_pct: 100, blur: false,
             notify_ask: true, notify_done: true, limit_warn: true, limit_eta: true,
             show_duration: true, stuck: 2, free_move: false, pos: None, pos_bottom: false,
-            hotkey: 1, hide_fullscreen: 1, compact: 1, order: 0, done_keep: 2, width: 1, zoom: 0, weekly: 1, auto_collapse: 0, filter: 0,
+            hotkey: 1, hide_fullscreen: 1, compact: 1, order: 0, done_keep: 2, width: 1, zoom: 0, weekly: 1, auto_collapse: 0, filter: 0, next_steps: true,
         }
     }
 }
@@ -212,6 +213,8 @@ pub enum PendingKind {
 
 pub struct Pending {
     pub id: u64,
+    /// An end-of-turn suggestion (the answer goes back through the Stop hook).
+    pub next: bool,
     pub session_id: String,
     pub last_poll: Instant,
     pub answer: Option<Value>,
@@ -239,6 +242,11 @@ pub struct State {
     pub autostart: bool,
     /// Sessions pinned to the top (right click).
     pub pinned: Vec<String>,
+    /// The suggestion each session showed at the end of its turn, until it stops:
+    /// session id -> (question, options).
+    pub next_steps: std::collections::HashMap<String, (String, Vec<(String, String)>)>,
+    /// Session ids with Remote Control on (from the desktop app's files).
+    pub rc_ids: std::collections::HashSet<String>,
 }
 
 impl State {
@@ -258,6 +266,8 @@ impl State {
             fs_busy: false,
             autostart: false,
             pinned: Vec::new(),
+            next_steps: std::collections::HashMap::new(),
+            rc_ids: std::collections::HashSet::new(),
         }
     }
 
@@ -422,6 +432,36 @@ impl State {
         let cwd = p["cwd"].as_str().unwrap_or("");
         let tool = p["tool_name"].as_str().unwrap_or("").to_string();
         let input = &p["tool_input"];
+        // Claude's end-of-turn suggestion (desktop app): remember it; it is
+        // asked in the overlay when the turn stops.
+        if event == "PreToolUse" && tool == "mcp__ccd_turn__wrap_up" {
+            let ask = input["ask"].as_str().unwrap_or("").trim().to_string();
+            let opts: Vec<(String, String)> = input["actions"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| {
+                            let label = x["label"].as_str().filter(|l| !l.is_empty()).or(x["action"].as_str())?;
+                            Some((action_label(label), String::new()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if ask.is_empty() || opts.is_empty() {
+                self.next_steps.remove(sid);
+            } else {
+                self.next_steps.insert(sid.to_string(), (ask, opts));
+            }
+        }
+        if event == "UserPromptSubmit" {
+            self.next_steps.remove(sid);
+        }
+        let next_step = if event == "Stop" && wants_answer && self.settings.next_steps {
+            self.next_steps.remove(sid)
+        } else {
+            None
+        };
+        let lang = self.settings.lang;
         let s = self.upsert(sid, cwd, entry);
         let prev = s.status;
         let mut new_pending: Option<PendingKind> = None;
@@ -494,6 +534,23 @@ impl State {
                     _ => {}
                 }
             }
+            "Stop" if next_step.is_some() => {
+                let (ask, options) = next_step.clone().unwrap();
+                s.status = WAITING;
+                s.activity = Activity::Question(ask.clone());
+                new_pending = Some(PendingKind::Questions {
+                    selected: vec![vec![false; options.len()]],
+                    questions: vec![Question {
+                        header: if lang == 0 { "SLJEDEĆI KORAK".into() } else { "NEXT STEP".into() },
+                        question: ask,
+                        options,
+                        multi: false,
+                    }],
+                    idx: 0,
+                    other: vec![String::new()],
+                    other_sel: vec![false],
+                });
+            }
             "Stop" => {
                 s.status = DONE;
                 let last = p["last_assistant_message"].as_str().unwrap_or("");
@@ -531,7 +588,8 @@ impl State {
         new_pending.map(|kind| {
             let id = self.next_id;
             self.next_id += 1;
-            self.pending.push_back(Pending { id, session_id: sid.to_string(), last_poll: Instant::now(), answer: None, kind });
+            let next = event == "Stop";
+            self.pending.push_back(Pending { id, next, session_id: sid.to_string(), last_poll: Instant::now(), answer: None, kind });
             id
         })
     }
@@ -644,6 +702,22 @@ impl State {
         let p = self.open_pending_mut()?;
         p.answer = Some(json!({ "open_app": true }));
         Some(p.session_id.clone())
+    }
+}
+
+/// Button text for the desktop app's own actions ("commit", "create_pr", ...).
+fn action_label(a: &str) -> String {
+    match a {
+        "commit" => "Commit".into(),
+        "create_pr" => "Create PR".into(),
+        "merge" => "Merge".into(),
+        "verify" => "Verify".into(),
+        "fix_ci" => "Fix CI".into(),
+        "address_comments" => "Address comments".into(),
+        "resolve_conflicts" => "Resolve conflicts".into(),
+        "archive" => "Archive".into(),
+        "new_session" => "New session".into(),
+        l => l.to_string(),
     }
 }
 

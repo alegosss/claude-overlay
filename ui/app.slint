@@ -128,6 +128,8 @@ export struct Tr {
     auto-collapse: string,
     s30: string,
     min1: string,
+    next-steps: string,
+    next-hint: string,
 }
 
 export global Theme {
@@ -683,6 +685,7 @@ export component AppWindow inherits Window {
     in property <int> s-weekly;
     in property <int> s-auto-collapse;
     in property <int> s-filter;
+    in property <bool> s-next;
     in property <length> win-width: 340px;
     in property <bool> grows-up; // bottom corner: the window grows upwards
     in property <length> max-h: 900px;
@@ -959,7 +962,7 @@ export component AppWindow inherits Window {
             background: root.alert-level == 2 ? Theme.red-bg : Theme.amber-bg;
             HorizontalLayout {
                 padding-left: 12px;
-                padding-right: 12px;
+                padding-right: 6px;
                 spacing: 8px;
                 VerticalLayout {
                     alignment: center;
@@ -985,10 +988,31 @@ export component AppWindow inherits Window {
                     overflow: elide;
                     horizontal-stretch: 1;
                 }
-            }
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.dismiss-alert(); }
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 6px;
+                        background: xa.has-hover ? (root.alert-level == 2 ? Theme.red : Theme.amber).with-alpha(0.18) : transparent;
+                        animate background { duration: 120ms; }
+                        Path {
+                            width: 10px;
+                            height: 10px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            commands: "M6 6l12 12 M18 6L6 18";
+                            stroke: root.alert-level == 2 ? Theme.red : Theme.amber;
+                            stroke-width: 2.6px;
+                            stroke-line-cap: round;
+                            fill: transparent;
+                        }
+                        xa := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.dismiss-alert(); }
+                        }
+                    }
+                }
             }
         }
 
@@ -1541,6 +1565,8 @@ export component AppWindow inherits Window {
                     title: root.tr.g-questions;
                     icon: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z";
                     ToggleRow { text: root.tr.answer-here; on: root.s-answer; toggled(v) => { root.set-answer(v); } }
+                    Sep {}
+                    ToggleRow { text: root.tr.next-steps; hint: root.tr.next-hint; on: root.s-next; toggled(v) => { root.set-bool("next-steps", v); } }
                     Sep {}
                     ChoiceRow { text: root.tr.wait; items: [root.tr.min2, root.tr.min5, root.tr.min10]; current: root.s-wait; selected(i) => { root.set-wait(i); } }
                 }

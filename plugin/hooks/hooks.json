@@ -84,7 +84,7 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/claude-overlay-hook.exe\"",
-            "timeout": 5
+            "timeout": 600
           }
         ]
       }
