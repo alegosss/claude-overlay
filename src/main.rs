@@ -116,7 +116,13 @@ fn main() {
                 }
                 drop(s);
             }
-            if changed || ticks % 10 == 0 {
+            // In a limit's last minute the reset time counts down in seconds.
+            let near_reset = {
+                let s = st.lock().unwrap();
+                let now = model::now_unix();
+                [s.limits.five, s.limits.seven].iter().flatten().any(|w| (0..=61).contains(&(w.resets_at - now)))
+            };
+            if changed || near_reset || ticks % 10 == 0 {
                 if let Some(app) = weak.upgrade() {
                     refresh(&app, &st);
                 }

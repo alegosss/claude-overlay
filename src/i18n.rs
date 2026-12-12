@@ -239,9 +239,14 @@ pub fn reset_text(lang: u8, secs_left: i64, weekday: u16, hour: u16, minute: u16
     if secs_left <= 0 {
         return if lang == 0 { "sada".into() } else { "now".into() };
     }
+    if secs_left < 60 {
+        // The last minute in seconds, never "0 min".
+        return format!("{secs_left} s");
+    }
     if secs_left < 24 * 3600 {
-        let h = secs_left / 3600;
-        let m = (secs_left % 3600) / 60;
+        // Round up: "1 min" until it is really under a minute.
+        let total = (secs_left + 59) / 60;
+        let (h, m) = (total / 60, total % 60);
         if h > 0 { format!("{h}h {m}m") } else { format!("{m} min") }
     } else {
         let days_hr = ["ned", "pon", "uto", "sri", "čet", "pet", "sub"];
