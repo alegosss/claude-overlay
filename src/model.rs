@@ -357,8 +357,18 @@ impl State {
         let win = |v: &Value| -> Option<Window> {
             Some(Window { pct: v["used_percentage"].as_f64()?, resets_at: v["resets_at"].as_i64().unwrap_or(0) })
         };
-        let five = win(&rl["five_hour"]);
-        let seven = win(&rl["seven_day"]);
+        // Every open session reports the figures it last saw; an idle one can
+        // report an older, lower one. Within one window usage only grows, so
+        // a lower figure for the same window (same reset time, give or take a
+        // minute or two) is stale: keep the newer one.
+        let fresh = |new: Option<Window>, old: Option<Window>| -> Option<Window> {
+            match (new, old) {
+                (Some(n), Some(o)) if (n.resets_at - o.resets_at).abs() <= 120 && n.pct < o.pct => None,
+                (n, _) => n,
+            }
+        };
+        let five = fresh(win(&rl["five_hour"]), self.limits.five);
+        let seven = fresh(win(&rl["seven_day"]), self.limits.seven);
         if five.is_some() || seven.is_some() {
             if five.is_some() {
                 self.limits.five = five;
