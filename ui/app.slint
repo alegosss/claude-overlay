@@ -1422,8 +1422,8 @@ export component AppWindow inherits Window {
             }
             HorizontalLayout {
                 spacing: 8px;
-                Btn { text: root.tr.allow; primary: true; height: 38px; horizontal-stretch: 1; clicked => { root.allow(); } }
                 Btn { text: root.tr.deny; height: 38px; horizontal-stretch: 1; clicked => { root.deny(); } }
+                Btn { text: root.tr.allow; primary: true; height: 38px; horizontal-stretch: 1; clicked => { root.allow(); } }
             }
             if root.p-has-always: Btn {
                 text: root.p-always-label;
