@@ -1,0 +1,802 @@
+//! Overlay state: sessions, pending questions / permission requests, limits
+//! and settings. Hook events from Claude Code are applied here.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+pub fn now_unix() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+pub fn data_dir() -> std::path::PathBuf {
+    let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
+    // Debug builds keep their own data, so tests never touch the real overlay's.
+    let name = if cfg!(debug_assertions) { "claude-overlay-dev" } else { "claude-overlay" };
+    let p = std::path::PathBuf::from(base).join(name);
+    let _ = std::fs::create_dir_all(&p);
+    p
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(default)]
+pub struct Settings {
+    pub lang: u8,     // 0 hr, 1 en
+    pub theme: u8,    // 0 system, 1 dark, 2 light
+    pub corner: u8,   // 0 tl, 1 tr, 2 bl, 3 br
+    pub answer: bool, // answer questions / permissions in the overlay
+    pub wait: u8,     // 0 = 2 min, 1 = 5 min, 2 = 10 min (capped to 590 s by the hook)
+    pub sound: bool,
+    pub expanded: bool,
+    pub click_through: bool,
+    pub opacity_pct: u8, // background opacity, 30..=100
+    pub blur: bool,
+    // Notifications: a glow around the overlay (plus `sound`) when ...
+    pub notify_ask: bool,  // ... a session asks something
+    pub notify_done: bool, // ... a session finishes or fails
+    pub limit_warn: bool,  // ... a limit passes 80 % and 90 %
+    pub limit_eta: bool,   // estimate when the 5-hour limit runs out
+    // Sessions
+    pub show_duration: bool,
+    pub stuck: u8, // warn when a working session is silent: 0 off, 1 = 5, 2 = 10, 3 = 20 min
+    // Window
+    pub free_move: bool,          // drag anywhere instead of a fixed corner
+    pub pos: Option<(i32, i32)>,  // (x, anchor y) while free_move
+    pub pos_bottom: bool,         // anchor y is the bottom edge (window grows upwards)
+    pub hotkey: u8,               // 0 off, 1 Ctrl+Alt+C, 2 Ctrl+Shift+Space
+    pub hide_fullscreen: u8,      // 0 off, 1 hide but still show questions, 2 hide everything
+    pub compact: u8,              // collapsed view: 0 the most important session, 1 every active one
+    pub order: u8,                // session list: 0 fixed (order they started), 1 by state
+    pub done_keep: u8,            // drop finished sessions after 0 = 5, 1 = 15, 2 = 60 min, 3 = 3 h
+    pub width: u8,                // 0 narrow, 1 normal, 2 wide
+    pub zoom: u8,                 // 0 = 100 %, 1 = 115 %, 2 = 130 %
+    pub weekly: u8,               // weekly limit: 0 hidden, 1 expanded view, 2 also collapsed
+    pub auto_collapse: u8,        // collapse after the mouse left: 0 off, 1 = 30 s, 2 = 1 min, 3 = 2 min
+    pub filter: u8,               // 0 all, 1 VS Code, 2 Desktop, 3 CLI
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { lang: 0, theme: 0, corner: 1, answer: true, wait: 1, sound: true, expanded: true, click_through: false, opacity_pct: 100, blur: false,
+            notify_ask: true, notify_done: true, limit_warn: true, limit_eta: true,
+            show_duration: true, stuck: 2, free_move: false, pos: None, pos_bottom: false,
+            hotkey: 1, hide_fullscreen: 1, compact: 1, order: 0, done_keep: 2, width: 1, zoom: 0, weekly: 1, auto_collapse: 0, filter: 0,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        std::fs::read_to_string(data_dir().join("settings.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+    pub fn save(&self) {
+        if let Ok(t) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(data_dir().join("settings.json"), t);
+        }
+    }
+    pub fn glass(&self) -> f32 {
+        self.opacity_pct.clamp(30, 100) as f32 / 100.0
+    }
+    pub fn wait_secs(&self) -> u64 {
+        match self.wait {
+            0 => 120,
+            1 => 300,
+            _ => 590,
+        }
+    }
+    pub fn done_keep_secs(&self) -> u64 {
+        [300, 900, 3600, 3 * 3600][self.done_keep.min(3) as usize]
+    }
+    pub fn collapse_secs(&self) -> Option<u64> {
+        [None, Some(30), Some(60), Some(120)][self.auto_collapse.min(3) as usize]
+    }
+    pub fn width_px(&self) -> f32 {
+        [300.0, 340.0, 400.0][self.width.min(2) as usize]
+    }
+    pub fn zoom_factor(&self) -> f32 {
+        [1.0, 1.15, 1.3][self.zoom.min(2) as usize]
+    }
+    pub fn stuck_secs(&self) -> Option<u64> {
+        match self.stuck {
+            1 => Some(300),
+            2 => Some(600),
+            3 => Some(1200),
+            _ => None,
+        }
+    }
+}
+
+/// Something worth a glow (and a sound) around the overlay.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Notice {
+    Ask,
+    Done,
+    Limit,
+}
+
+/// Limit warning shown as a banner until clicked away.
+#[derive(Clone, Copy)]
+pub struct Alert {
+    pub weekly: bool,
+    pub pct: f64,
+    pub at: Instant,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy)]
+pub struct Window {
+    pub pct: f64,
+    pub resets_at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Limits {
+    pub five: Option<Window>,
+    pub seven: Option<Window>,
+    pub updated: Option<i64>,
+    /// Highest warning already given (0, 80, 90) per window, keyed by its reset time.
+    #[serde(default)]
+    pub warned: [(i64, u8); 2],
+}
+
+impl Limits {
+    pub fn load() -> Self {
+        std::fs::read_to_string(data_dir().join("limits.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    }
+    fn save(&self) {
+        if let Ok(t) = serde_json::to_string(self) {
+            let _ = std::fs::write(data_dir().join("limits.json"), t);
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Activity {
+    Ready,
+    Thinking,
+    Text(String),
+    Tool { tool: String, arg: String, desc: String },
+    Question(String),
+    Permission(String),
+    Done(String),
+    Error(String),
+}
+
+pub const RUNNING: i32 = 0;
+pub const WAITING: i32 = 1;
+pub const DONE: i32 = 2;
+pub const ERROR: i32 = 3;
+
+pub struct Session {
+    pub id: String,
+    pub name: String,
+    pub cwd: String,
+    pub entry: String,
+    pub status: i32,
+    pub activity: Activity,
+    pub updated: Instant,
+    /// A message came in over Remote Control.
+    pub remote: bool,
+    /// When the current piece of work started (prompt sent).
+    pub busy_since: Option<Instant>,
+}
+
+pub struct Question {
+    pub header: String,
+    pub question: String,
+    pub options: Vec<(String, String)>,
+    pub multi: bool,
+}
+
+pub enum PendingKind {
+    Questions {
+        questions: Vec<Question>,
+        idx: usize,
+        selected: Vec<Vec<bool>>,
+        other: Vec<String>,
+        other_sel: Vec<bool>,
+    },
+    Permission {
+        tool: String,
+        detail: String,
+        desc: String,
+        always: Option<String>,
+    },
+}
+
+pub struct Pending {
+    pub id: u64,
+    pub session_id: String,
+    pub last_poll: Instant,
+    pub answer: Option<Value>,
+    pub kind: PendingKind,
+}
+
+pub struct State {
+    pub sessions: Vec<Session>,
+    pub pending: VecDeque<Pending>,
+    pub next_id: u64,
+    pub limits: Limits,
+    pub settings: Settings,
+    pub in_settings: bool,
+    /// Session ids in the order last drawn, for clicks.
+    pub shown: Vec<String>,
+    /// Notifications not yet shown (drained by the UI thread).
+    pub notices: Vec<Notice>,
+    pub alert: Option<Alert>,
+    /// Recent 5-hour usage samples (unix time, percent), for the estimate.
+    pub samples: VecDeque<(i64, f64)>,
+    /// Hidden with the shortcut.
+    pub user_hidden: bool,
+    /// A full-screen game / video is in front.
+    pub fs_busy: bool,
+    pub autostart: bool,
+    /// Sessions pinned to the top (right click).
+    pub pinned: Vec<String>,
+}
+
+impl State {
+    pub fn new() -> Self {
+        State {
+            sessions: Vec::new(),
+            pending: VecDeque::new(),
+            next_id: 1,
+            limits: Limits::load(),
+            settings: Settings::load(),
+            in_settings: false,
+            shown: Vec::new(),
+            notices: Vec::new(),
+            alert: None,
+            samples: VecDeque::new(),
+            user_hidden: false,
+            fs_busy: false,
+            autostart: false,
+            pinned: Vec::new(),
+        }
+    }
+
+    pub fn open_pending(&self) -> Option<&Pending> {
+        self.pending.iter().find(|p| p.answer.is_none())
+    }
+    pub fn open_pending_mut(&mut self) -> Option<&mut Pending> {
+        self.pending.iter_mut().find(|p| p.answer.is_none())
+    }
+    /// Whether the overlay should be on screen now.
+    pub fn visible(&self) -> bool {
+        if self.user_hidden {
+            return false;
+        }
+        match self.settings.hide_fullscreen {
+            _ if !self.fs_busy => true,
+            1 => self.open_pending().is_some(),
+            2 => false,
+            _ => true,
+        }
+    }
+
+    pub fn open_count(&self) -> usize {
+        self.pending.iter().filter(|p| p.answer.is_none()).count()
+    }
+
+    pub fn session(&self, id: &str) -> Option<&Session> {
+        self.sessions.iter().find(|s| s.id == id)
+    }
+
+    fn upsert(&mut self, id: &str, cwd: &str, entry: &str) -> &mut Session {
+        if let Some(i) = self.sessions.iter().position(|s| s.id == id) {
+            let s = &mut self.sessions[i];
+            if !cwd.is_empty() && s.cwd.is_empty() {
+                s.cwd = cwd.to_string();
+                s.name = project_name(cwd);
+            }
+            s.updated = Instant::now();
+            return s;
+        }
+        self.sessions.push(Session {
+            id: id.to_string(),
+            name: project_name(cwd),
+            cwd: cwd.to_string(),
+            entry: entry_label(entry).to_string(),
+            status: DONE,
+            activity: Activity::Ready,
+            updated: Instant::now(),
+            remote: false,
+            busy_since: None,
+        });
+        self.sessions.last_mut().unwrap()
+    }
+
+    /// Drops what is stale: questions whose hook stopped polling (the user
+    /// pressed Esc, or the session closed) and long-finished sessions.
+    /// Returns true if anything changed.
+    pub fn prune(&mut self) -> bool {
+        let before = (self.pending.len(), self.sessions.len());
+        self.pending.retain(|p| p.last_poll.elapsed().as_secs() < 6);
+        let keep = self.settings.done_keep_secs();
+        let pinned = &self.pinned;
+        self.sessions.retain(|s| {
+            let age = s.updated.elapsed().as_secs();
+            match s.status {
+                _ if pinned.contains(&s.id) => age < 12 * 3600,
+                DONE => age < keep,
+                ERROR => age < keep.max(3600),
+                _ => age < 12 * 3600,
+            }
+        });
+        self.pinned.retain(|id| self.sessions.iter().any(|s| &s.id == id));
+        before != (self.pending.len(), self.sessions.len())
+    }
+
+    pub fn mark_remote(&mut self, entry: &str, p: &Value) {
+        let sid = p["session_id"].as_str().unwrap_or("");
+        if sid.is_empty() {
+            return;
+        }
+        let cwd = p["cwd"].as_str().unwrap_or("");
+        self.upsert(sid, cwd, entry).remote = true;
+    }
+
+    pub fn apply_statusline(&mut self, payload: &Value) {
+        let rl = &payload["rate_limits"];
+        let win = |v: &Value| -> Option<Window> {
+            Some(Window { pct: v["used_percentage"].as_f64()?, resets_at: v["resets_at"].as_i64().unwrap_or(0) })
+        };
+        let five = win(&rl["five_hour"]);
+        let seven = win(&rl["seven_day"]);
+        if five.is_some() || seven.is_some() {
+            if five.is_some() {
+                self.limits.five = five;
+            }
+            if seven.is_some() {
+                self.limits.seven = seven;
+            }
+            let now = now_unix();
+            self.limits.updated = Some(now);
+            if let Some(w) = five {
+                // A new window, or usage went down: the old samples say nothing.
+                if self.samples.back().is_some_and(|&(_, p)| w.pct < p) {
+                    self.samples.clear();
+                }
+                self.samples.push_back((now, w.pct));
+                while self.samples.front().is_some_and(|&(t, _)| now - t > 3600) || self.samples.len() > 240 {
+                    self.samples.pop_front();
+                }
+            }
+            for (i, w) in [self.limits.five, self.limits.seven].into_iter().enumerate() {
+                let Some(w) = w else { continue };
+                let level = if w.pct >= 90.0 { 90 } else if w.pct >= 80.0 { 80 } else { 0 };
+                let slot = &mut self.limits.warned[i];
+                if slot.0 != w.resets_at {
+                    *slot = (w.resets_at, 0);
+                }
+                if level > slot.1 {
+                    slot.1 = level;
+                    if self.settings.limit_warn {
+                        self.notices.push(Notice::Limit);
+                        self.alert = Some(Alert { weekly: i == 1, pct: w.pct, at: Instant::now() });
+                    }
+                }
+            }
+            self.limits.save();
+        }
+    }
+
+    /// Seconds until the 5-hour limit is used up at the recent pace, if
+    /// that happens before it resets.
+    pub fn eta_five(&self) -> Option<i64> {
+        let w = self.limits.five?;
+        let now = now_unix();
+        let recent: Vec<&(i64, f64)> = self.samples.iter().filter(|(t, _)| now - t <= 45 * 60).collect();
+        let (&&(t0, p0), &&(t1, p1)) = (recent.first()?, recent.last()?);
+        if t1 - t0 < 240 || p1 <= p0 {
+            return None;
+        }
+        let rate = (p1 - p0) / (t1 - t0) as f64; // percent per second
+        let secs = ((100.0 - w.pct) / rate) as i64 - (now - t1);
+        let secs = secs.max(60);
+        if w.resets_at > 0 && now + secs >= w.resets_at {
+            return None;
+        }
+        Some(secs)
+    }
+
+    /// Applies one hook event. Returns the new pending id when the event
+    /// opened a question or permission request the overlay should answer.
+    pub fn apply_event(&mut self, entry: &str, p: &Value, wants_answer: bool) -> Option<u64> {
+        let sid = p["session_id"].as_str().unwrap_or("");
+        if sid.is_empty() {
+            return None;
+        }
+        let event = p["hook_event_name"].as_str().unwrap_or("");
+        if event == "SessionEnd" {
+            self.sessions.retain(|s| s.id != sid);
+            self.pending.retain(|x| x.session_id != sid);
+            return None;
+        }
+        let cwd = p["cwd"].as_str().unwrap_or("");
+        let tool = p["tool_name"].as_str().unwrap_or("").to_string();
+        let input = &p["tool_input"];
+        let s = self.upsert(sid, cwd, entry);
+        let prev = s.status;
+        let mut new_pending: Option<PendingKind> = None;
+
+        match event {
+            "SessionStart" => {
+                if s.status != RUNNING && s.status != WAITING {
+                    s.status = DONE;
+                    s.activity = Activity::Ready;
+                }
+            }
+            "UserPromptSubmit" => {
+                s.status = RUNNING;
+                s.activity = Activity::Thinking;
+                s.busy_since = Some(Instant::now());
+            }
+            "PreToolUse" if tool == "AskUserQuestion" => {
+                let qs = parse_questions(input);
+                s.status = WAITING;
+                s.activity = Activity::Question(qs.first().map(|q| q.question.clone()).unwrap_or_default());
+                if wants_answer && !qs.is_empty() {
+                    let n = qs.len();
+                    new_pending = Some(PendingKind::Questions {
+                        selected: qs.iter().map(|q| vec![false; q.options.len()]).collect(),
+                        questions: qs,
+                        idx: 0,
+                        other: vec![String::new(); n],
+                        other_sel: vec![false; n],
+                    });
+                }
+            }
+            "PreToolUse" => {
+                s.status = RUNNING;
+                s.activity = tool_activity(&tool, input);
+            }
+            "PermissionRequest" => {
+                let (detail, desc) = permission_detail(&tool, input);
+                s.status = WAITING;
+                s.activity = Activity::Permission(short(&format!("{tool} {detail}"), 80));
+                if wants_answer {
+                    new_pending = Some(PendingKind::Permission {
+                        always: always_label(&p["permission_suggestions"]),
+                        tool,
+                        detail,
+                        desc,
+                    });
+                }
+            }
+            "PostToolUse" | "PostToolUseFailure" => {
+                s.status = RUNNING;
+                if matches!(s.activity, Activity::Question(_) | Activity::Permission(_)) {
+                    s.activity = Activity::Thinking;
+                }
+            }
+            "Notification" => {
+                let kind = p["notification_type"].as_str().unwrap_or("");
+                let msg = p["message"].as_str().unwrap_or("").to_string();
+                match kind {
+                    "permission_prompt" | "elicitation_dialog" | "agent_needs_input" => {
+                        s.status = WAITING;
+                        if !matches!(s.activity, Activity::Permission(_) | Activity::Question(_)) && !msg.is_empty() {
+                            s.activity = Activity::Text(msg);
+                        }
+                    }
+                    "idle_prompt" => {
+                        if s.status != ERROR {
+                            s.status = DONE;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "Stop" => {
+                s.status = DONE;
+                let last = p["last_assistant_message"].as_str().unwrap_or("");
+                s.activity = Activity::Done(first_line(last, 90));
+            }
+            "StopFailure" => {
+                s.status = ERROR;
+                let code = p["error"].as_str().unwrap_or("");
+                let details = p["error_details"].as_str().unwrap_or("");
+                s.activity = Activity::Error(if code.is_empty() { first_line(details, 80) } else { code.to_string() });
+            }
+            _ => {}
+        }
+
+        if s.status == RUNNING && s.busy_since.is_none() {
+            s.busy_since = Some(Instant::now());
+        }
+        if matches!(s.status, DONE | ERROR) {
+            s.busy_since = None;
+        }
+        let now_status = s.status;
+        if now_status != prev {
+            if now_status == WAITING && self.settings.notify_ask {
+                self.notices.push(Notice::Ask);
+            }
+            if matches!(now_status, DONE | ERROR) && matches!(prev, RUNNING | WAITING) && self.settings.notify_done {
+                self.notices.push(Notice::Done);
+            }
+        }
+
+        if matches!(event, "Stop" | "StopFailure") {
+            self.pending.retain(|x| x.session_id != sid || x.answer.is_some());
+        }
+
+        new_pending.map(|kind| {
+            let id = self.next_id;
+            self.next_id += 1;
+            self.pending.push_back(Pending { id, session_id: sid.to_string(), last_poll: Instant::now(), answer: None, kind });
+            id
+        })
+    }
+
+    /// The hook polls for its answer. Some(answer) once given, None while
+    /// waiting, Err(()) when the request is gone.
+    pub fn poll(&mut self, id: u64) -> Result<Option<Value>, ()> {
+        let Some(i) = self.pending.iter().position(|p| p.id == id) else { return Err(()) };
+        self.pending[i].last_poll = Instant::now();
+        if self.pending[i].answer.is_some() {
+            let p = self.pending.remove(i).unwrap();
+            return Ok(p.answer);
+        }
+        Ok(None)
+    }
+
+    pub fn cancel(&mut self, id: u64) {
+        self.pending.retain(|p| p.id != id);
+    }
+
+    /// Option `i` of the open question; `i == options.len()` is "Other".
+    pub fn pick_option(&mut self, i: usize) {
+        let Some(p) = self.open_pending_mut() else { return };
+        let PendingKind::Questions { questions, idx, selected, other_sel, .. } = &mut p.kind else { return };
+        let q = &questions[*idx];
+        if i < q.options.len() {
+            if q.multi {
+                selected[*idx][i] = !selected[*idx][i];
+            } else {
+                selected[*idx].iter_mut().for_each(|x| *x = false);
+                selected[*idx][i] = true;
+                other_sel[*idx] = false;
+            }
+        } else if i == q.options.len() {
+            if !q.multi {
+                selected[*idx].iter_mut().for_each(|x| *x = false);
+            }
+            other_sel[*idx] = if q.multi { !other_sel[*idx] } else { true };
+        }
+    }
+
+    /// Focus on the "Other" field selects it.
+    pub fn pick_other(&mut self) {
+        let Some(p) = self.open_pending_mut() else { return };
+        let PendingKind::Questions { questions, idx, selected, other_sel, .. } = &mut p.kind else { return };
+        if !questions[*idx].multi {
+            selected[*idx].iter_mut().for_each(|x| *x = false);
+        }
+        other_sel[*idx] = true;
+    }
+
+    /// Text typed under "Other". Returns true if the selection changed.
+    pub fn set_other(&mut self, text: &str) -> bool {
+        let Some(p) = self.open_pending_mut() else { return false };
+        let PendingKind::Questions { questions, idx, selected, other, other_sel } = &mut p.kind else { return false };
+        other[*idx] = text.to_string();
+        if other_sel[*idx] {
+            return false;
+        }
+        if !questions[*idx].multi {
+            selected[*idx].iter_mut().for_each(|x| *x = false);
+        }
+        other_sel[*idx] = true;
+        true
+    }
+
+    /// "Next" / "Send": moves to the next question or completes the answer.
+    pub fn send_question(&mut self) {
+        let Some(p) = self.open_pending_mut() else { return };
+        let PendingKind::Questions { questions, idx, selected, other, other_sel } = &mut p.kind else { return };
+        let has = selected[*idx].iter().any(|x| *x) || (other_sel[*idx] && !other[*idx].trim().is_empty());
+        if !has {
+            return;
+        }
+        if *idx + 1 < questions.len() {
+            *idx += 1;
+        } else if let Some(a) = build_answers(&p.kind) {
+            p.answer = Some(a);
+            let sid = p.session_id.clone();
+            self.mark_running(&sid);
+        }
+    }
+
+    /// After an answer the session carries on: show it as working at once.
+    fn mark_running(&mut self, sid: &str) {
+        if let Some(s) = self.sessions.iter_mut().find(|s| s.id == sid) {
+            if s.busy_since.is_none() {
+                s.busy_since = Some(Instant::now());
+            }
+            s.status = RUNNING;
+            s.activity = Activity::Thinking;
+            s.updated = Instant::now();
+        }
+    }
+
+    /// Allow / deny / always allow the open permission request.
+    pub fn answer_permission(&mut self, value: Value) {
+        if let Some(p) = self.open_pending_mut() {
+            if matches!(p.kind, PendingKind::Permission { .. }) {
+                p.answer = Some(value);
+                let sid = p.session_id.clone();
+                self.mark_running(&sid);
+            }
+        }
+    }
+
+    /// "Open session": hand the open request back to Claude's own dialog.
+    /// Returns the session id.
+    pub fn hand_back(&mut self) -> Option<String> {
+        let p = self.open_pending_mut()?;
+        p.answer = Some(json!({ "open_app": true }));
+        Some(p.session_id.clone())
+    }
+}
+
+pub fn project_name(cwd: &str) -> String {
+    let t = cwd.trim_end_matches(['\\', '/']);
+    let n = t.rsplit(['\\', '/']).next().unwrap_or(t);
+    if n.is_empty() { "Claude".into() } else { n.to_string() }
+}
+
+pub fn entry_label(entry: &str) -> &'static str {
+    let e = entry.to_ascii_lowercase();
+    if e.contains("vscode") {
+        "VS Code"
+    } else if e.contains("desktop") {
+        "Desktop"
+    } else if e.contains("jetbrains") {
+        "JetBrains"
+    } else if e.starts_with("sdk") && !e.ends_with("cli") {
+        "SDK"
+    } else {
+        "CLI"
+    }
+}
+
+pub fn short(s: &str, max: usize) -> String {
+    let s = s.trim();
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+fn first_line(s: &str, max: usize) -> String {
+    // Prefer the first line of prose over a markdown heading.
+    let clean = |l: &str| l.trim().trim_start_matches(['#', '*', '-', '>', ' ']).trim().to_string();
+    let lines: Vec<&str> = s.lines().filter(|l| !l.trim().is_empty()).collect();
+    let line = lines
+        .iter()
+        .find(|l| !l.trim_start().starts_with('#'))
+        .or(lines.first())
+        .map(|l| clean(l))
+        .unwrap_or_default();
+    short(&line.replace("**", "").replace('`', ""), max)
+}
+
+fn file_name(path: &str) -> String {
+    project_name(path)
+}
+
+fn tool_activity(tool: &str, input: &Value) -> Activity {
+    let st = |k: &str| input[k].as_str().unwrap_or("").to_string();
+    let (arg, desc) = match tool {
+        "Bash" | "PowerShell" => (short(&st("command"), 70), short(&st("description"), 90)),
+        "Edit" | "MultiEdit" | "Write" | "Read" => (file_name(&st("file_path")), String::new()),
+        "NotebookEdit" => (file_name(&st("notebook_path")), String::new()),
+        "Grep" | "Glob" => (short(&st("pattern"), 50), String::new()),
+        "WebFetch" => (short(&st("url"), 60), String::new()),
+        "WebSearch" => (short(&st("query"), 60), String::new()),
+        "Task" | "Agent" => (short(&st("description"), 70), String::new()),
+        "Skill" => (st("skill"), String::new()),
+        "TodoWrite" => {
+            let active = input["todos"]
+                .as_array()
+                .and_then(|a| a.iter().find(|t| t["status"] == "in_progress"))
+                .and_then(|t| t["activeForm"].as_str().or(t["content"].as_str()))
+                .unwrap_or("");
+            (short(active, 90), String::new())
+        }
+        _ => (String::new(), String::new()),
+    };
+    Activity::Tool { tool: tool.to_string(), arg, desc }
+}
+
+fn parse_questions(input: &Value) -> Vec<Question> {
+    input["questions"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|q| Question {
+                    header: q["header"].as_str().unwrap_or("").to_string(),
+                    question: q["question"].as_str().unwrap_or("").to_string(),
+                    multi: q["multiSelect"].as_bool().unwrap_or(false),
+                    options: q["options"]
+                        .as_array()
+                        .map(|o| {
+                            o.iter()
+                                .map(|x| {
+                                    (
+                                        x["label"].as_str().unwrap_or("").to_string(),
+                                        x["description"].as_str().unwrap_or("").to_string(),
+                                    )
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn permission_detail(tool: &str, input: &Value) -> (String, String) {
+    let st = |k: &str| input[k].as_str().unwrap_or("").to_string();
+    match tool {
+        "Bash" | "PowerShell" => (short(&st("command"), 400), short(&st("description"), 200)),
+        "Edit" | "MultiEdit" | "Write" | "Read" => (st("file_path"), String::new()),
+        "NotebookEdit" => (st("notebook_path"), String::new()),
+        "WebFetch" => (st("url"), short(&st("prompt"), 160)),
+        "WebSearch" => (st("query"), String::new()),
+        "ExitPlanMode" => (short(&st("plan"), 300), String::new()),
+        _ => {
+            let t = serde_json::to_string(input).unwrap_or_default();
+            (short(&t, 300), String::new())
+        }
+    }
+}
+
+/// Text for the "always allow" button, from Claude Code's own suggestion.
+fn always_label(sugg: &Value) -> Option<String> {
+    let first = sugg.as_array()?.first()?;
+    if first["type"] == "addRules" {
+        let r = first["rules"].as_array()?.first()?;
+        let name = r["toolName"].as_str().unwrap_or("");
+        let content = r["ruleContent"].as_str().unwrap_or("");
+        return Some(if content.is_empty() { name.to_string() } else { short(&format!("{name}({content})"), 48) });
+    }
+    if first["type"] == "setMode" {
+        return Some(first["mode"].as_str().unwrap_or("").to_string());
+    }
+    Some(String::new())
+}
+
+/// The answer for a question set, once each question has an answer.
+pub fn build_answers(kind: &PendingKind) -> Option<Value> {
+    let PendingKind::Questions { questions, selected, other, other_sel, .. } = kind else { return None };
+    let mut map = serde_json::Map::new();
+    for (i, q) in questions.iter().enumerate() {
+        let mut parts: Vec<String> = q
+            .options
+            .iter()
+            .zip(&selected[i])
+            .filter(|(_, s)| **s)
+            .map(|((l, _), _)| l.clone())
+            .collect();
+        if other_sel[i] && !other[i].trim().is_empty() {
+            parts.push(other[i].trim().to_string());
+        }
+        if parts.is_empty() {
+            return None;
+        }
+        map.insert(q.question.clone(), Value::String(parts.join(", ")));
+    }
+    Some(json!({ "answers": map }))
+}

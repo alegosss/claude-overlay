@@ -1,0 +1,4 @@
+/target
+# Built by cargo; install.ps1 copies them here
+/plugin/bin/*.exe
+/snap.png

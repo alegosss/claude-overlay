@@ -1,0 +1,7 @@
+{
+  "name": "claude-overlay",
+  "owner": { "name": "local" },
+  "plugins": [
+    { "name": "claude-overlay", "source": "./plugin", "description": "Claude overlay bridge for Windows" }
+  ]
+}
