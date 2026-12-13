@@ -300,10 +300,18 @@ fn ring(lang: u8, w: Option<model::Window>, weekly: bool, eta: Option<i64>) -> R
     }
 }
 
+thread_local! {
+    /// The language the UI strings were last set for.
+    static TR_LANG: std::cell::Cell<Option<u8>> = const { std::cell::Cell::new(None) };
+}
+
 pub fn refresh(app: &AppWindow, state: &Shared) {
     let mut st = state.lock().unwrap();
     let lang = st.settings.lang;
-    app.set_tr(i18n::tr(lang));
+    // The ~95 UI strings change only with the language.
+    if TR_LANG.replace(Some(lang)) != Some(lang) {
+        app.set_tr(i18n::tr(lang));
+    }
     app.set_theme_mode(st.settings.theme as i32);
     app.set_s_lang(lang as i32);
     app.set_s_corner(st.settings.corner as i32);
@@ -541,7 +549,6 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
         click_through: st.settings.click_through && view <= 1 && !win::ctrl_held(),
     };
     drop(st);
-    win::set_border(app, app.get_is_dark());
     win::apply_look(app, look);
     win::set_visible(app, visible);
 }

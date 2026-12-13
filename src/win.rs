@@ -112,8 +112,8 @@ pub fn ctrl_held() -> bool {
     unsafe { (windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0x11) as u16 & 0x8000) != 0 }
 }
 
-/// Background blur (Windows 11 acrylic behind the translucent background)
-/// and click-through. Only touches the window when something changed.
+/// Background blur (Windows 11 acrylic behind the translucent background),
+/// border colour and click-through. Only touches the window when something changed.
 pub fn apply_look(app: &AppWindow, look: Look) {
     use slint::winit_030::WinitWindowAccessor;
     use windows_sys::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmSetWindowAttribute};
@@ -122,6 +122,7 @@ pub fn apply_look(app: &AppWindow, look: Look) {
     }
     let Some(h) = hwnd(app.window()) else { return };
     APPLIED.with(|a| a.set(Some(look)));
+    set_border(app, look.dark);
     app.window().with_winit_window(|w| {
         let _ = w.set_cursor_hittest(!look.click_through);
     });
