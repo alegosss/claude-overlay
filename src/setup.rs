@@ -223,6 +223,30 @@ pub fn launch_installed() {
     let _ = Command::new(installed_exe()).current_dir(install_dir()).spawn();
 }
 
+/// `--update`: the new version, downloaded by the old one, installs itself
+/// without a window. Only the program, the hook and the plugin change; start
+/// with Windows, shortcuts and the status line stay as the user set them.
+/// Then the overlay starts again (`--restart` waits for the old copy).
+pub fn apply_update() {
+    // The old overlay quits as soon as it started this copy.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    stop_other_copies();
+    let mut log = vec![format!("update to {}", env!("CARGO_PKG_VERSION"))];
+    let opts = Options { status_line: false, autostart: false, start_menu: false, desktop: false, remove_data: false };
+    match install_files() {
+        Ok(_) => {
+            let cli = find_claude().map(|(p, _)| p);
+            log.push(match run_install(Step::Plugin, &opts, cli.as_deref()) {
+                Ok(_) => "plugin: ok".into(),
+                Err(e) => format!("plugin: {e}"),
+            });
+        }
+        Err(e) => log.push(format!("files: {e}")),
+    }
+    let _ = std::fs::write(crate::settings::data_dir().join("update.log"), log.join("\n"));
+    let _ = Command::new(installed_exe()).arg("--restart").current_dir(install_dir()).spawn();
+}
+
 // ---------- files ----------
 
 /// Writes a file; if it is a running exe (locked), moves that aside first
@@ -240,6 +264,13 @@ fn put(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn install_files() -> Outcome {
+    // Installing over an existing install is an update: the overlay shows
+    // "What's new" once, if the version changed.
+    if is_installed() {
+        let mut s = crate::settings::Settings::load();
+        s.whats_new_pending = true;
+        s.save();
+    }
     let dir = install_dir();
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     // Leftovers moved aside by an earlier update.

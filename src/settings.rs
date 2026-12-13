@@ -60,6 +60,12 @@ pub struct Settings {
     pub next_steps: bool,         // answer Claude's end-of-turn suggestions too
     pub anim_fps: u8,             // spinner frame rate: 0 = 60, 1 = 30, 2 = 15
     pub anim_off: bool,           // no animations at all (spinners, pulsing dots, transitions)
+    pub check_updates: bool,      // ask GitHub for a new version once a day
+    pub auto_update: bool,        // install it by itself while no session works or waits
+    pub update_checked: i64,      // unix time of the last check
+    pub update_dismissed: String, // the version whose banner was closed
+    pub whats_new_pending: bool,  // show "What's new" once (set by an update)
+    pub last_version: String,     // the version that ran last (a repair of the same one shows nothing)
 }
 
 impl Default for Settings {
@@ -68,6 +74,7 @@ impl Default for Settings {
             notify_ask: true, notify_done: true, limit_warn: true, limit_eta: true,
             show_duration: true, show_title: false, stuck: 2, free_move: false, pos: None, pos_bottom: false,
             hotkey: 1, hide_fullscreen: 1, compact: 1, order: 0, done_keep: 2, width: 1, zoom: 0, weekly: 1, auto_collapse: 0, filter: 0, next_steps: true, anim_fps: 0, anim_off: false,
+            check_updates: true, auto_update: false, update_checked: 0, update_dismissed: String::new(), whats_new_pending: false, last_version: String::new(),
         }
     }
 }

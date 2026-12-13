@@ -130,6 +130,7 @@ export component Btn inherits Rectangle {
 
 export component IconBtn inherits Rectangle {
     in property <string> icon; // SVG path in a 24x24 box
+    in property <bool> dot;    // small accent dot (e.g. an update is available)
     callback clicked;
     width: 28px;
     height: 28px;
@@ -146,6 +147,14 @@ export component IconBtn inherits Rectangle {
         stroke-width: 1.9px;
         fill: transparent;
         stroke-line-cap: round;
+    }
+    if root.dot: Rectangle {
+        x: parent.width - 10px;
+        y: 4px;
+        width: 7px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: Theme.accent;
     }
     ta := TouchArea {
         mouse-cursor: pointer;

@@ -5,12 +5,14 @@
 
 mod i18n;
 mod model;
+mod net;
 mod rc;
 mod server;
 mod settings;
 mod setup;
 mod setup_ui;
 mod tray;
+mod update;
 mod win;
 
 use model::{PendingKind, State};
@@ -42,6 +44,19 @@ fn main() {
     }
     let state: Shared = Arc::new(Mutex::new(State::new()));
     state.lock().unwrap().autostart = win::autostart_on();
+    {
+        // A repair of the same version shows no "What's new"; a first run
+        // just remembers the version.
+        let mut st = state.lock().unwrap();
+        let s = &mut st.settings;
+        let cur = env!("CARGO_PKG_VERSION");
+        let due = s.whats_new_pending && s.last_version != cur;
+        if !due && (s.whats_new_pending || s.last_version != cur) {
+            s.whats_new_pending = false;
+            s.last_version = cur.into();
+            s.save();
+        }
+    }
     let app = AppWindow::new().expect("window");
 
     app.set_version(env!("CARGO_PKG_VERSION").into());
@@ -90,6 +105,24 @@ fn main() {
         let mut mouse_seen = std::time::Instant::now();
         timer.start(slint::TimerMode::Repeated, Duration::from_secs(1), move || {
             ticks += 1;
+            // Updates: a check once a day (the first a little after start),
+            // and with automatic updates on, the install while nothing is going on.
+            if ticks % 60 == 20 {
+                let (due, auto) = {
+                    let s = st.lock().unwrap();
+                    let busy = s.sessions.iter().any(|x| x.status <= model::WAITING) || s.open_pending().is_some();
+                    (
+                        s.settings.check_updates && model::now_unix() - s.settings.update_checked >= update::EVERY_SECS,
+                        s.settings.auto_update && s.update.status == update::Status::Available && !busy,
+                    )
+                };
+                if due {
+                    update::check(&st, &weak, false);
+                }
+                if auto {
+                    update::install(&st, &weak);
+                }
+            }
             let mut changed = st.lock().unwrap().prune();
             {
                 let mut s = st.lock().unwrap();
@@ -170,6 +203,10 @@ fn main() {
 fn setup_first() -> bool {
     let args: Vec<String> = std::env::args().collect();
     let has = |a: &str| args.iter().any(|x| x == a);
+    if has("--update") {
+        setup::apply_update();
+        return true;
+    }
     let start = if has("--uninstall") {
         setup_ui::Start::Uninstall
     } else if has("--setup") || (!cfg!(debug_assertions) && !setup::running_installed() && !has("--no-setup")) {
@@ -388,8 +425,12 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
 
     // Which view?
     let mut view = if st.settings.expanded { 1 } else { 0 };
+    show_update(app, &st);
     if let Some(v) = show_pending(app, &st) {
         view = v;
+    } else if whats_new_due(&st) {
+        show_whats_new(app, &st);
+        view = 6;
     } else if st.settings.expanded && show_plan(app, &st) {
         view = 5;
     }
@@ -422,6 +463,86 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
 }
 
 /// The settings page and the look that follows the settings.
+/// "What's new" for this version: once after an update, or opened from Settings.
+fn whats_new_due(st: &State) -> bool {
+    st.show_whats_new || (st.settings.whats_new_pending && st.settings.last_version != env!("CARGO_PKG_VERSION"))
+}
+
+fn show_whats_new(app: &AppWindow, st: &State) {
+    let lang = st.settings.lang;
+    let v: serde_json::Value = serde_json::from_str(include_str!("whats_new.json")).unwrap_or_default();
+    let items: Vec<WnItem> = v["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|it| {
+            let t = &it[if lang == 0 { "hr" } else { "en" }];
+            let (icon, tint) = match it["icon"].as_str().unwrap_or("") {
+                "update" => ("M12 4v11 M7 10l5 5 5-5 M5 20h14", 0),
+                "auto" => ("M21 12a9 9 0 1 1-3-6.7 M21 4v5h-5", 1),
+                _ => ("M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z", 2),
+            };
+            WnItem { title: t[0].as_str().unwrap_or("").into(), text: t[1].as_str().unwrap_or("").into(), icon: icon.into(), tint }
+        })
+        .collect();
+    fill(app.get_wn_items(), items, |m| app.set_wn_items(m));
+    let ver = v["version"].as_str().unwrap_or(env!("CARGO_PKG_VERSION"));
+    app.set_wn_kicker(if lang == 0 { format!("AŽURIRANO NA {ver}") } else { format!("UPDATED TO {ver}") }.into());
+}
+
+/// Settings › Updates, the banner and the dots.
+fn show_update(app: &AppWindow, st: &State) {
+    use update::Status;
+    let lang = st.settings.lang;
+    let t = |hr: &str, en: &str| -> SharedString { if lang == 0 { hr.into() } else { en.into() } };
+    let cur = env!("CARGO_PKG_VERSION");
+    let rel = st.update.release.as_ref();
+    let ver = rel.map(|r| r.version.clone()).unwrap_or_default();
+    let busy = st.sessions.iter().any(|s| s.status <= model::WAITING) || st.open_pending().is_some();
+    let mb = |b: u64| format!("{:.1}", b as f64 / 1_048_576.0);
+    let (state, title, sub, progress) = match &st.update.status {
+        Status::Idle => (0, SharedString::new(), SharedString::new(), 0.0),
+        Status::Checking => (1, t("Provjeravam…", "Checking…"), SharedString::new(), 0.0),
+        Status::UpToDate => (2, t("Imaš najnoviju verziju", "You're up to date"), cur.into(), 0.0),
+        Status::Available if st.settings.auto_update && busy => (
+            6,
+            t(&format!("Verzija {ver} je spremna i čeka da nijedna sesija ne radi"), &format!("Version {ver} is ready; it waits until no session is working")),
+            SharedString::new(),
+            0.0,
+        ),
+        Status::Available => (3, t(&format!("Dostupna je verzija {ver}"), &format!("Version {ver} is available")), t(&format!("imaš {cur}"), &format!("you have {cur}")), 0.0),
+        Status::Downloading(read, total) => (
+            4,
+            t(&format!("Preuzimam {ver}"), &format!("Downloading {ver}")),
+            if *total > 0 { format!("{} / {} MB", mb(*read), mb(*total)).into() } else { format!("{} MB", mb(*read)).into() },
+            if *total > 0 { *read as f32 / *total as f32 } else { 0.0 },
+        ),
+        Status::Installing => (5, t("Provjereno, instaliram… overlay se uskoro ponovno pokreće", "Checked, installing… the overlay restarts in a moment"), SharedString::new(), 1.0),
+        // With a release known, it was the install that failed; without, the check.
+        Status::Error(e) if rel.is_some() => (7, t("Ažuriranje nije uspjelo", "Couldn't update"), e.clone().into(), 0.0),
+        Status::Error(e) => (7, t("Provjera nije uspjela", "Couldn't check for updates"), e.clone().into(), 0.0),
+    };
+    app.set_upd_state(state);
+    app.set_upd_title(title);
+    app.set_upd_sub(sub);
+    app.set_upd_progress(progress);
+    let notes: Vec<SharedString> = if matches!(state, 3 | 6) { rel.map(|r| r.notes.iter().map(|n| n.into()).collect()).unwrap_or_default() } else { Vec::new() };
+    fill(app.get_upd_notes(), notes, |m| app.set_upd_notes(m));
+    let checked = st.settings.update_checked;
+    app.set_upd_checked(if checked == 0 {
+        t("Još nije provjereno", "Not checked yet")
+    } else {
+        let secs = (model::now_unix() - checked).max(0) as u64;
+        if secs < 60 { t("Provjereno upravo sada", "Checked just now") } else { t(&format!("Provjereno prije {}", i18n::ago(lang, secs)), &format!("Checked {} ago", i18n::ago(lang, secs))) }
+    });
+    app.set_s_check_updates(st.settings.check_updates);
+    app.set_s_auto_update(st.settings.auto_update);
+    let available = matches!(st.update.status, Status::Available);
+    app.set_upd_dot(available);
+    app.set_upd_banner(available && st.settings.update_dismissed != ver);
+    app.set_upd_banner_text(t(&format!("Dostupna je verzija {ver}"), &format!("{ver} is available")));
+}
+
 fn show_settings(app: &AppWindow, st: &State) {
     let lang = st.settings.lang;
     app.set_theme_mode(st.settings.theme as i32);
@@ -750,6 +871,8 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
             "title" => st.show_title = v,
             "next-steps" => st.next_steps = v,
             "anim-off" => st.anim_off = v,
+            "check-updates" => st.check_updates = v,
+            "auto-update" => st.auto_update = v,
             "autostart" => {
                 win::set_autostart(v);
                 s.autostart = win::autostart_on();
@@ -870,6 +993,35 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
             }
         });
     }
+
+    // Updates
+    {
+        let (st, weak) = (state.clone(), app.as_weak());
+        app.on_upd_check(move || update::check(&st, &weak, true));
+        let (st, weak) = (state.clone(), app.as_weak());
+        app.on_upd_install(move || update::install(&st, &weak));
+    }
+    app.on_upd_cancel(update::cancel);
+    app.on_upd_open_page(act(app, state, |s| {
+        win::open_url(s.update.release.as_ref().map(|r| r.page.as_str()).unwrap_or(update::RELEASES));
+    }));
+    app.on_upd_dismiss(act(app, state, |s| {
+        if let Some(r) = &s.update.release {
+            s.settings.update_dismissed = r.version.clone();
+            s.settings.save();
+        }
+    }));
+    app.on_show_whats_new(act(app, state, |s| {
+        s.show_whats_new = true;
+        s.in_settings = false;
+        s.settings.expanded = true;
+    }));
+    app.on_close_whats_new(act(app, state, |s| {
+        s.show_whats_new = false;
+        s.settings.whats_new_pending = false;
+        s.settings.last_version = env!("CARGO_PKG_VERSION").into();
+        s.settings.save();
+    }));
 
     // Task list screen
     app.on_close_plan(act(app, state, |s| s.plan_open = None));

@@ -52,6 +52,13 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
                     let _ = writeln!(f, "{} {} {} {} {}", url, v["entry"], p["hook_event_name"], p["tool_name"], p["session_id"]);
                 }
             }
+            // Test hooks for the updater (they need the window as well); debug builds only.
+            #[cfg(debug_assertions)]
+            match url.as_str() {
+                "/dev/update-check" => crate::update::check(&state, &weak, true),
+                "/dev/update-install" => crate::update::install(&state, &weak),
+                _ => {}
+            }
             let (status, out, changed) = route(&state, &method, &url, &body);
             let mut resp = Response::from_string(out).with_status_code(status);
             if let Ok(h) = Header::from_bytes("Content-Type", "application/json") {

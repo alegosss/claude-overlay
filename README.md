@@ -75,7 +75,7 @@ Setup:
 4. optionally: start with Windows, a Start menu shortcut and a desktop shortcut,
 5. adds the overlay to Windows Settings › Apps, with Uninstall.
 
-Running a newer downloaded exe updates the install. Repair and uninstall are in the overlay's settings (**Setup and uninstall**) and in Windows Settings › Apps. Uninstall puts Claude Code back as it was: it removes the plugin, the status line (only if it is ours), start with Windows, the shortcuts and the program.
+**Updates:** the overlay checks for a new version once a day (Settings › Updates) and installs it from there, without the setup window; automatic updates are an option, off by default. Running a newer downloaded exe updates the install too. Repair and uninstall are in the overlay's settings (**Setup and uninstall**) and in Windows Settings › Apps. Uninstall puts Claude Code back as it was: it removes the plugin, the status line (only if it is ours), start with Windows, the shortcuts and the program.
 
 ## Features
 
@@ -108,6 +108,7 @@ Running a newer downloaded exe updates the install. Repair and uninstall are in 
 - Collapsed view with the most important session or every active one. Double-click to expand or collapse.
 - An icon in the notification area: click to show or hide, right-click for Settings and Quit.
 - Settings › Performance: the animation frame rate (60 / 30 / 15), or no animations at all.
+- Updates from inside the overlay, and a short "What's new" after each one.
 - Notifications: the overlay's edge glows (plus a sound) when a session asks, finishes, or a limit passes a threshold.
 - Shortcut Ctrl+Alt+C (or Ctrl+Shift+Space) to show / hide; when a question waits, it focuses it.
 - Hides during full-screen games and video, starts with Windows, can be moved freely.
@@ -143,6 +144,7 @@ cargo build --release
 - **Timeout:** with no answer in time (2, 5 or 10 min) the question goes back to Claude's normal dialog.
 - **Limits:** the module listens to `session.measure` in each session and forwards `five_hour` and `seven_day`. An older, lower figure for the same window (from an idle session) is ignored. The last value is kept in `limits.json`.
 - **Remote Control and titles:** the overlay reads `~\.claude\sessions\<pid>.json` (`bridgeSessionId`, `name`) and the Claude desktop app's session files (`remoteControlUserEnabled`, `title`).
+- **Updates:** once a day the overlay asks the GitHub API for the latest release. "Update" downloads its `claude-overlay.exe`, checks its SHA-256 against the release (GitHub's digest and the line in the release notes must agree), and starts it with `--update`: it replaces the program, the hook and the plugin without a window, keeps your other choices, and starts the overlay again. If the checksum doesn't match, nothing changes.
 - **Log:** create an empty file `%APPDATA%\claude-overlay\debug.flag` and the overlay writes every event to `debug.log`.
 
 ## Development
@@ -181,7 +183,10 @@ Check that the overlay is running, that **Answer questions and permissions in th
 That is the end-of-turn question waiting for your answer in the overlay. Answer it there, press **Answer in Claude**, or wait for the timeout (2, 5 or 10 min). To switch it off, turn off **Claude's end-of-turn suggestions too** in Settings.
 
 **Does it send anything over the internet?**
-No. The overlay listens only on `127.0.0.1`, with a random token kept in `%APPDATA%\claude-overlay\server.json`, and the hook program only talks to it there.
+Only the update check: once a day it asks GitHub for the latest release, which sends nothing about you beyond what any web request does (your IP address). Turn it off in Settings › Updates. Otherwise the overlay listens only on `127.0.0.1`, with a random token kept in `%APPDATA%\claude-overlay\server.json`, and the hook program only talks to it there.
+
+**How do updates work? Is it safe?**
+"Update" downloads the exe from this repository's latest release and checks its SHA-256 against the one GitHub and the release notes give; if it doesn't match, nothing is changed. The new version then installs itself over the old one and restarts. Automatic updates are off by default; when on, they wait until no session is working or waiting for you.
 
 **Does it slow Claude Code down?**
 The hook starts for each event and exits within a fraction of a second; if the overlay isn't running it exits at once.

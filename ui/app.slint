@@ -26,6 +26,13 @@ export struct SessionRow {
     plan-total: int,
 }
 
+export struct WnItem {
+    title: string,
+    text: string,
+    icon: string, // SVG path in a 24x24 box
+    tint: int,    // 0 accent, 1 blue, 2 green
+}
+
 export struct PlanItem {
     text: string,
     state: int, // 0 waiting, 1 running, 2 done
@@ -54,6 +61,22 @@ export struct Tr {
     g-perf: string,
     anim-off: string,
     anim-off-hint: string,
+    g-updates: string,
+    upd-check: string,
+    upd-check-hint: string,
+    upd-auto: string,
+    upd-auto-hint: string,
+    upd-check-now: string,
+    upd-whats-new: string,
+    upd-now: string,
+    upd-notes: string,
+    upd-cancel: string,
+    upd-retry: string,
+    upd-page: string,
+    upd-update: string,
+    wn-title: string,
+    wn-ok: string,
+    wn-all: string,
     corner: string,
     language: string,
     theme: string,
@@ -168,6 +191,29 @@ export component AppWindow inherits Window {
     in property <[PlanItem]> plan-items;
     in property <string> pin-text;
     callback close-plan();
+
+    // Updates (Settings › Updates, the banner and the dots)
+    in property <int> upd-state; // 0 nothing to show, 1 checking, 2 up to date, 3 available, 4 downloading, 5 installing, 6 waiting to install, 7 error
+    in property <string> upd-title;
+    in property <string> upd-sub;
+    in property <[string]> upd-notes;
+    in property <float> upd-progress;
+    in property <string> upd-checked;
+    in property <bool> upd-dot;
+    in property <bool> upd-banner;
+    in property <string> upd-banner-text;
+    in property <bool> s-check-updates;
+    in property <bool> s-auto-update;
+    callback upd-check();
+    callback upd-install();
+    callback upd-cancel();
+    callback upd-open-page();
+    callback upd-dismiss();
+    // What's new (view 6)
+    in property <string> wn-kicker;
+    in property <[WnItem]> wn-items;
+    callback show-whats-new();
+    callback close-whats-new();
     callback plan-open-session();
     callback plan-pin();
 
@@ -489,6 +535,14 @@ export component AppWindow inherits Window {
                         fill: transparent;
                         stroke-line-cap: round;
                     }
+                    if root.upd-dot: Rectangle {
+                        x: parent.width - 9px;
+                        y: 3px;
+                        width: 7px;
+                        height: 7px;
+                        border-radius: 3.5px;
+                        background: Theme.accent;
+                    }
                     ex := TouchArea {
                         mouse-cursor: pointer;
                         clicked => { root.expand(); }
@@ -543,6 +597,7 @@ export component AppWindow inherits Window {
                 if root.view != 4: IconBtn {
                     y: (parent.height - self.height) / 2;
                     icon: root.gear;
+                    dot: root.upd-dot;
                     clicked => { root.open-settings(); }
                 }
             }
@@ -550,6 +605,49 @@ export component AppWindow inherits Window {
                 y: parent.height - 1px;
                 height: 1px;
                 background: Theme.border;
+            }
+        }
+
+        // A new version: a thin bar under the header (closed with X until the next one).
+        if root.view == 1 && root.upd-banner: FadeIn {
+            height: 34px;
+            background: Theme.accent.with-alpha(0.12);
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 6px;
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center;
+                    Path {
+                        width: 13px;
+                        height: 13px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M12 4v11 M7 10l5 5 5-5 M5 20h14";
+                        stroke: Theme.accent;
+                        stroke-width: 2.2px;
+                        stroke-line-cap: round;
+                        stroke-line-join: round;
+                        fill: transparent;
+                    }
+                }
+                Text {
+                    text: root.upd-banner-text;
+                    font-size: 12px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Btn { text: root.tr.upd-update; primary: true; height: 24px; font-size: 11.5px; clicked => { root.upd-install(); } }
+                }
+                IconBtn {
+                    y: (parent.height - self.height) / 2;
+                    icon: "M6 6l12 12 M18 6L6 18";
+                    clicked => { root.upd-dismiss(); }
+                }
             }
         }
 
@@ -842,6 +940,56 @@ export component AppWindow inherits Window {
             }
         }
         if root.view == 1: Rectangle { height: 6px; }
+
+        // ===== WHAT'S NEW (once after an update) =====
+        if root.view == 6: FadeIn {
+        VerticalLayout {
+            padding: 16px;
+            padding-top: 14px;
+            spacing: 12px;
+            VerticalLayout {
+                spacing: 2px;
+                Text { text: root.wn-kicker; font-size: 10.5px; font-weight: 700; color: Theme.accent; }
+                Text { text: root.tr.wn-title; font-size: 16px; font-weight: 600; color: Theme.text; }
+            }
+            for it in root.wn-items: HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: start;
+                    Rectangle {
+                        property <color> c: it.tint == 1 ? Theme.blue : (it.tint == 2 ? Theme.green : Theme.accent);
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 7px;
+                        background: c.with-alpha(0.14);
+                        Path {
+                            width: 14px;
+                            height: 14px;
+                            viewbox-width: 24;
+                            viewbox-height: 24;
+                            commands: it.icon;
+                            stroke: parent.c;
+                            stroke-width: 2px;
+                            stroke-line-cap: round;
+                            stroke-line-join: round;
+                            fill: transparent;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text { text: it.title; font-size: 12.5px; font-weight: 600; color: Theme.text; wrap: word-wrap; }
+                    Text { text: it.text; font-size: 11.5px; color: Theme.muted; wrap: word-wrap; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Btn { text: root.tr.wn-ok; primary: true; horizontal-stretch: 1; clicked => { root.close-whats-new(); } }
+                Btn { text: root.tr.wn-all; horizontal-stretch: 1; clicked => { root.upd-open-page(); } }
+            }
+        }
+        }
 
         // ===== TASK LIST of one session =====
         if root.view == 5: Rectangle {
@@ -1439,6 +1587,90 @@ export component AppWindow inherits Window {
                     ToggleRow { text: root.tr.show-duration; on: root.s-duration; toggled(v) => { root.set-bool("duration", v); } }
                     Sep {}
                     ChoiceRow { text: root.tr.stuck; items: [root.tr.off, root.tr.min5, root.tr.min10, root.tr.min20]; current: root.s-stuck; selected(i) => { root.set-int("stuck", i); } }
+                }
+
+                Group {
+                    title: root.tr.g-updates;
+                    // circular arrow
+                    icon: "M21 12a9 9 0 1 1-3-6.7 M21 4v5h-5";
+                    if root.upd-state != 0: VerticalLayout {
+                        padding: 12px;
+                        padding-bottom: 10px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            if root.upd-state == 1 || root.upd-state == 5: VerticalLayout {
+                                alignment: center;
+                                Spinner { width: 14px; height: 14px; thickness: 1.8px; }
+                            }
+                            if root.upd-state == 2: VerticalLayout {
+                                alignment: center;
+                                TaskIcon { state: 2; }
+                            }
+                            Text {
+                                text: root.upd-title;
+                                font-size: 12.5px;
+                                font-weight: 600;
+                                color: root.upd-state == 7 ? Theme.red : Theme.text;
+                                wrap: word-wrap;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            if root.upd-sub != "" && root.upd-state != 7: Text {
+                                text: root.upd-sub;
+                                font-size: 11px;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                                horizontal-stretch: 0;
+                            }
+                        }
+                        if root.upd-state == 7: Text { text: root.upd-sub; font-size: 11.5px; color: Theme.muted; wrap: word-wrap; }
+                        for n in root.upd-notes: HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "•"; font-size: 11.5px; color: Theme.muted; }
+                            Text { text: n; font-size: 11.5px; color: Theme.muted; wrap: word-wrap; horizontal-stretch: 1; }
+                        }
+                        if root.upd-state == 4: Rectangle {
+                            height: 4px;
+                            border-radius: 2px;
+                            background: Theme.track;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * root.upd-progress;
+                                border-radius: 2px;
+                                background: Theme.accent;
+                            }
+                        }
+                        if root.upd-state == 3 || root.upd-state == 6: HorizontalLayout {
+                            spacing: 8px;
+                            Btn { text: root.tr.upd-now; primary: true; horizontal-stretch: 1; clicked => { root.upd-install(); } }
+                            Btn { text: root.tr.upd-notes; horizontal-stretch: 1; clicked => { root.upd-open-page(); } }
+                        }
+                        if root.upd-state == 4: HorizontalLayout {
+                            alignment: start;
+                            Btn { text: root.tr.upd-cancel; ghost: true; height: 28px; font-size: 12px; clicked => { root.upd-cancel(); } }
+                        }
+                        if root.upd-state == 7: HorizontalLayout {
+                            spacing: 8px;
+                            Btn { text: root.tr.upd-retry; horizontal-stretch: 1; height: 30px; font-size: 12px; clicked => { root.upd-check(); } }
+                            Btn { text: root.tr.upd-page; horizontal-stretch: 1; height: 30px; font-size: 12px; clicked => { root.upd-open-page(); } }
+                        }
+                    }
+                    if root.upd-state != 0: Sep {}
+                    ToggleRow { text: root.tr.upd-check; hint: root.tr.upd-check-hint; on: root.s-check-updates; toggled(v) => { root.set-bool("check-updates", v); } }
+                    Sep {}
+                    ToggleRow { text: root.tr.upd-auto; hint: root.tr.upd-auto-hint; on: root.s-auto-update; toggled(v) => { root.set-bool("auto-update", v); } }
+                    Sep {}
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 10px;
+                        padding-top: 8px;
+                        padding-bottom: 10px;
+                        spacing: 8px;
+                        Text { text: root.upd-checked; font-size: 11px; color: Theme.muted; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        Btn { text: root.tr.upd-check-now; height: 28px; font-size: 12px; bold: false; clicked => { root.upd-check(); } }
+                        Btn { text: root.tr.upd-whats-new; height: 28px; font-size: 12px; bold: false; clicked => { root.show-whats-new(); } }
+                    }
                 }
 
                 Group {

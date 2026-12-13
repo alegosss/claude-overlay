@@ -439,3 +439,11 @@ pub fn focus_app(entry: &str, cwd: &str) {
         _ => {}
     }
 }
+
+/// Opens a web page in the default browser.
+pub fn open_url(url: &str) {
+    let (op, u) = (wide("open"), wide(url));
+    unsafe {
+        windows_sys::Win32::UI::Shell::ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), u.as_ptr(), std::ptr::null(), std::ptr::null(), wm::SW_SHOWNORMAL);
+    }
+}

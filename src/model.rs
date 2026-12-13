@@ -260,6 +260,10 @@ pub struct State {
     pub next_steps: std::collections::HashMap<String, (String, Vec<(String, String)>)>,
     /// Session ids with Remote Control on (from the desktop app's files).
     pub rc_ids: std::collections::HashSet<String>,
+    /// The update check and download.
+    pub update: crate::update::Update,
+    /// "What's new" opened again from Settings.
+    pub show_whats_new: bool,
     /// Session titles as the app shows them (session id -> title).
     pub titles: std::collections::HashMap<String, String>,
     /// Each running session's folder from Claude Code's own record (session id -> cwd).
@@ -286,6 +290,8 @@ impl State {
             pinned: Vec::new(),
             next_steps: std::collections::HashMap::new(),
             rc_ids: std::collections::HashSet::new(),
+            update: Default::default(),
+            show_whats_new: false,
             titles: std::collections::HashMap::new(),
             cwds: std::collections::HashMap::new(),
         }

@@ -1,5 +1,5 @@
 {
   "name": "claude-overlay",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Sends session status, questions and permission requests to the Claude overlay window on Windows, and takes the answers back."
 }
