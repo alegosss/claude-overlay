@@ -611,26 +611,14 @@ impl State {
         let cwd = p["cwd"].as_str().unwrap_or("");
         let tool = p["tool_name"].as_str().unwrap_or("").to_string();
         let input = &p["tool_input"];
+        let background = background_work(p);
         // Claude's end-of-turn suggestion (desktop app): remember it; it is
         // asked in the overlay when the turn stops.
         if event == "PreToolUse" && tool == "mcp__ccd_turn__wrap_up" {
-            let ask = input["ask"].as_str().unwrap_or("").trim().to_string();
-            let opts: Vec<(String, String)> = input["actions"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|x| {
-                            let label = x["label"].as_str().filter(|l| !l.is_empty()).or(x["action"].as_str())?;
-                            Some((action_label(label), String::new()))
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            if ask.is_empty() || opts.is_empty() {
-                self.next_steps.remove(sid);
-            } else {
-                self.next_steps.insert(sid.to_string(), (ask, opts));
-            }
+            match wrap_up(input) {
+                Some(n) => self.next_steps.insert(sid.to_string(), n),
+                None => self.next_steps.remove(sid),
+            };
         }
         if event == "UserPromptSubmit" {
             self.next_steps.remove(sid);
@@ -657,7 +645,7 @@ impl State {
             "PreToolUse" => apply_plan_tool(&mut s.plan, &tool, input),
             // A new prompt starts a new list (the old one was for the last turn).
             "UserPromptSubmit" => s.plan = None,
-            "Stop" if background_work(p).is_empty() => {
+            "Stop" if background.is_empty() => {
                 if let Some(pl) = s.plan.as_mut() {
                     pl.finish();
                 }
@@ -746,11 +734,10 @@ impl State {
                     other_sel: vec![false],
                 });
             }
-            "Stop" if !background_work(p).is_empty() => {
+            "Stop" if !background.is_empty() => {
                 // Not done: it waits for its own background work, which will
                 // wake it again.
-                let tasks = background_work(p);
-                let t = &tasks[0];
+                let t = &background[0];
                 let what = [&t["description"], &t["command"]]
                     .iter()
                     .filter_map(|v| v.as_str())
@@ -758,7 +745,7 @@ impl State {
                     .unwrap_or("")
                     .to_string();
                 s.status = RUNNING;
-                s.activity = Activity::Background(short(&what, 80), tasks.len());
+                s.activity = Activity::Background(short(&what, 80), background.len());
             }
             "Stop" => {
                 s.status = DONE;
@@ -929,6 +916,24 @@ impl State {
         p.answer = Some(json!({ "open_app": true }));
         Some(p.session_id.clone())
     }
+}
+
+/// The desktop app's end-of-turn suggestion (`wrap_up`): (question, buttons),
+/// or None when it has no question or no buttons.
+fn wrap_up(input: &Value) -> Option<(String, Vec<(String, String)>)> {
+    let ask = input["ask"].as_str().unwrap_or("").trim().to_string();
+    let opts: Vec<(String, String)> = input["actions"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| {
+                    let label = x["label"].as_str().filter(|l| !l.is_empty()).or(x["action"].as_str())?;
+                    Some((action_label(label), String::new()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (!ask.is_empty() && !opts.is_empty()).then_some((ask, opts))
 }
 
 /// Button text for the desktop app's own actions ("commit", "create_pr", ...).
