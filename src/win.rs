@@ -339,16 +339,24 @@ pub fn autostart_on() -> bool {
 }
 
 pub fn set_autostart(on: bool) {
+    set_autostart_exe(if on { std::env::current_exe().ok() } else { None }.as_deref());
+}
+
+/// Run entry pointing at `exe`, or none. Setup uses it for the installed copy.
+pub fn set_autostart_exe(exe: Option<&std::path::Path>) {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW};
+    // Setup tests (own install folder) leave the real entry alone.
+    if std::env::var("CLAUDE_OVERLAY_INSTALL_DIR").is_ok() {
+        return;
+    }
     let (k, v) = (wide(RUN_KEY), wide(RUN_VALUE));
     // One way only: the Run entry. Drop the installer's shortcut either way.
     if let Some(p) = startup_shortcut() {
         let _ = std::fs::remove_file(p);
     }
     unsafe {
-        if on {
-            let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
-            let data = wide(&format!("\"{exe}\""));
+        if let Some(exe) = exe {
+            let data = wide(&format!("\"{}\"", exe.display()));
             RegSetKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), v.as_ptr(), REG_SZ, data.as_ptr() as *const _, (data.len() * 2) as u32);
         } else {
             RegDeleteKeyValueW(HKEY_CURRENT_USER, k.as_ptr(), v.as_ptr());

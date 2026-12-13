@@ -2,6 +2,8 @@
 // so the language can be switched at runtime (Croatian / English).
 
 import { Palette, Slider } from "std-widgets.slint";
+// The setup window lives in its own file; exported here so Rust sees it.
+export { SetupWindow, SetupStep } from "setup.slint";
 
 export struct SessionRow {
     name: string,
@@ -17,6 +19,13 @@ export struct SessionRow {
     pinned: bool,
     preview: string,   // Claude's last reply (shown on hover)
     can-answer: bool,  // a question from it waits in the overlay
+    plan-done: int,    // its task list: steps done / all ("plan-total: 0" = no list)
+    plan-total: int,
+}
+
+export struct PlanItem {
+    text: string,
+    state: int, // 0 waiting, 1 running, 2 done
 }
 
 export struct RingData {
@@ -95,9 +104,12 @@ export struct Tr {
     limit-warn: string,
     limit-eta: string,
     show-duration: string,
+    show-title: string,
+    show-title-hint: string,
     stuck: string,
     min20: string,
     autostart: string,
+    setup: string,
     hotkey: string,
     hotkey-hint: string,
     hide-fs: string,
@@ -442,6 +454,82 @@ component SessionHeaderBar inherits Rectangle {
     }
 }
 
+// Thin progress bar for a task list (done / total).
+component PlanBar inherits Rectangle {
+    in property <int> done;
+    in property <int> total;
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.track;
+    Rectangle {
+        x: 0;
+        width: root.total > 0 ? parent.width * root.done / root.total : 0;
+        animate width { duration: 300ms; easing: ease-out; }
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+}
+
+// The mark in front of a task: done (check), running (arc), waiting (dashed).
+component TaskIcon inherits Rectangle {
+    in property <int> state;
+    in property <bool> spin;
+    width: 16px;
+    height: 16px;
+    if root.state == 2: Rectangle {
+        border-radius: self.width / 2;
+        background: Theme.green;
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M7.5 12.5l3 3 6-6.5";
+            stroke: Theme.panel.with-alpha(1);
+            stroke-width: 2.4px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            fill: transparent;
+        }
+    }
+    if root.state == 1: Rectangle {
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M12 3a9 9 0 1 1 -0.01 0";
+            stroke: Theme.track;
+            stroke-width: 2.6px;
+            fill: transparent;
+        }
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M12 3a9 9 0 0 1 9 9";
+            stroke: Theme.accent;
+            stroke-width: 2.6px;
+            stroke-line-cap: round;
+            fill: transparent;
+            // Turns only on the task list screen, so the overlay stays idle elsewhere.
+            transform-rotation: root.spin ? (animation-tick() / 1100ms) * 360deg : 0deg;
+        }
+    }
+    if root.state == 0: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M12.94 3.05A9 9 0 0 1 16.90 4.45 M18.99 6.34A9 9 0 0 1 20.80 10.13 M20.95 12.94A9 9 0 0 1 19.55 16.90 M17.66 18.99A9 9 0 0 1 13.87 20.80 M11.06 20.95A9 9 0 0 1 7.10 19.55 M5.01 17.66A9 9 0 0 1 3.20 13.87 M3.05 11.06A9 9 0 0 1 4.45 7.10 M6.34 5.01A9 9 0 0 1 10.13 3.20";
+        stroke: Theme.muted;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        fill: transparent;
+    }
+}
+
 // One limit card. A fixed element (not in a `for`), so new data animates
 // from the old value instead of the ring starting again at 0.
 component RingCard inherits Rectangle {
@@ -632,7 +720,7 @@ export component AppWindow inherits Window {
     default-font-size: 13px;
 
     in property <Tr> tr;
-    in property <int> view; // 0 compact, 1 expanded, 2 question, 3 permission, 4 settings
+    in property <int> view; // 0 compact, 1 expanded, 2 question, 3 permission, 4 settings, 5 task list
     in property <int> theme-mode; // 0 system, 1 dark, 2 light
 
     // Limits
@@ -648,6 +736,15 @@ export component AppWindow inherits Window {
     in property <string> more-text;
     in property <bool> compact-all; // list every active session
     in property <[SessionRow]> active;
+
+    // Task list of one session (view 5)
+    in property <SessionRow> plan-row;
+    in property <string> plan-intro;
+    in property <[PlanItem]> plan-items;
+    in property <string> pin-text;
+    callback close-plan();
+    callback plan-open-session();
+    callback plan-pin();
 
     // Expanded
     in property <[SessionRow]> sessions;
@@ -692,6 +789,7 @@ export component AppWindow inherits Window {
     in property <bool> s-limit-warn;
     in property <bool> s-limit-eta;
     in property <bool> s-duration;
+    in property <bool> s-title;
     in property <int> s-stuck;
     in property <int> s-hotkey;
     in property <int> s-hide-fs;
@@ -739,6 +837,7 @@ export component AppWindow inherits Window {
     callback set-opacity(int);
     callback set-blur(bool);
     callback quit();
+    callback open-setup(); // setup window: repair or uninstall
     callback size-changed();
     callback drag();
     callback pin-clicked(int);
@@ -877,6 +976,20 @@ export component AppWindow inherits Window {
                         color: Theme.muted;
                         vertical-alignment: center;
                         horizontal-stretch: 1;
+                    }
+                    if root.top.plan-total > 0: HorizontalLayout {
+                        spacing: 5px;
+                        horizontal-stretch: 0;
+                        VerticalLayout {
+                            alignment: center;
+                            PlanBar { width: 26px; done: root.top.plan-done; total: root.top.plan-total; }
+                        }
+                        Text {
+                            text: root.top.plan-done + "/" + root.top.plan-total;
+                            font-size: 10.5px;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
                     }
                     if root.more-text != "": Rectangle {
                         y: (parent.height - self.height) / 2;
@@ -1169,6 +1282,20 @@ export component AppWindow inherits Window {
                                 overflow: elide;
                                 horizontal-stretch: 1;
                             }
+                            if s.plan-total > 0: HorizontalLayout {
+                                spacing: 5px;
+                                horizontal-stretch: 0;
+                                VerticalLayout {
+                                    alignment: center;
+                                    PlanBar { width: 30px; done: s.plan-done; total: s.plan-total; }
+                                }
+                                Text {
+                                    text: s.plan-done + "/" + s.plan-total;
+                                    font-size: 11px;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                }
+                            }
                             if s.can-answer: Rectangle {
                                 horizontal-stretch: 0;
                                 width: at.preferred-width + 14px;
@@ -1254,6 +1381,120 @@ export component AppWindow inherits Window {
             }
         }
         if root.view == 1: Rectangle { height: 6px; }
+
+        // ===== TASK LIST of one session =====
+        if root.view == 5: Rectangle {
+            height: 36px;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 14px;
+                spacing: 8px;
+                IconBtn {
+                    y: (parent.height - self.height) / 2;
+                    icon: root.back-icon;
+                    clicked => { root.close-plan(); }
+                }
+                Dot {
+                    status: root.plan-row.status;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: root.plan-row.name;
+                    font-weight: 600;
+                    font-size: 12.5px;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 0;
+                }
+                Tag {
+                    text: root.plan-row.src;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: root.plan-row.dur != "" ? root.plan-row.label + " · " + root.plan-row.dur : root.plan-row.label;
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: Theme.status-color(root.plan-row.status);
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.border;
+            }
+        }
+        if root.view == 5: FadeIn {
+        VerticalLayout {
+            padding: 12px;
+            padding-top: 10px;
+            spacing: 10px;
+            Rectangle {
+                border-radius: 10px;
+                background: Theme.panel2;
+                border-width: 1px;
+                border-color: Theme.card-border;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 10px;
+                    if root.plan-intro != "": Text {
+                        text: root.plan-intro;
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 1;
+                            PlanBar { done: root.plan-row.plan-done; total: root.plan-row.plan-total; }
+                        }
+                        Text {
+                            text: root.plan-row.plan-done + "/" + root.plan-row.plan-total;
+                            font-size: 11px;
+                            color: Theme.text;
+                            horizontal-stretch: 0;
+                        }
+                    }
+                    for t in root.plan-items: HorizontalLayout {
+                        spacing: 9px;
+                        VerticalLayout {
+                            alignment: start;
+                            padding-top: 1px;
+                            TaskIcon { state: t.state; spin: root.view == 5; }
+                        }
+                        Text {
+                            text: t.text;
+                            font-size: 12.5px;
+                            font-weight: t.state == 1 ? 600 : 400;
+                            color: t.state == 1 ? Theme.text : Theme.muted;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Btn {
+                    text: root.tr.open-session;
+                    horizontal-stretch: 1;
+                    clicked => { root.plan-open-session(); }
+                }
+                Btn {
+                    text: root.pin-text;
+                    horizontal-stretch: 1;
+                    clicked => { root.plan-pin(); }
+                }
+            }
+        }
+        }
 
         // ===== QUESTION =====
         if root.view == 2: SessionHeaderBar {
@@ -1376,7 +1617,7 @@ export component AppWindow inherits Window {
                         border-width: 1px;
                         border-color: root.q-other-selected ? Theme.accent : Theme.border;
                         background: root.q-other-selected ? Theme.panel2 : transparent;
-                        height: 44px;
+                        height: max(44px, other-box.height + 14px);
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 8px;
@@ -1406,25 +1647,30 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 alignment: center;
                                 horizontal-stretch: 1;
-                                Rectangle {
-                                    height: 30px;
+                                // Wraps and grows with the text (up to 8 lines, then
+                                // keeps the last lines in view). Enter sends: the
+                                // Rust side turns a typed newline into "send".
+                                other-box := Rectangle {
+                                    height: clamp(other-input.preferred-height + 12px, 30px, 8 * 17px + 12px);
                                     border-radius: 7px;
                                     border-width: 1px;
                                     border-color: other-input.has-focus ? Theme.accent : Theme.border;
                                     background: Theme.panel;
+                                    clip: true;
                                     other-input := TextInput {
                                         x: 8px;
+                                        y: min(6px, parent.height - 6px - self.height);
                                         width: parent.width - 16px;
-                                        height: parent.height;
+                                        height: max(self.preferred-height, parent.height - 12px);
                                         vertical-alignment: center;
                                         text <=> root.q-other;
                                         color: Theme.text;
                                         font-size: 12.5px;
-                                        single-line: true;
+                                        single-line: false;
+                                        wrap: word-wrap;
                                         selection-background-color: Theme.accent.with-alpha(0.35);
                                         changed has-focus => { if self.has-focus { root.pick-other(); } }
                                         edited => { root.other-edited(self.text); }
-                                        accepted => { root.send-question(); }
                                     }
                                     if root.q-other == "" && !other-input.has-focus: Text {
                                         x: 8px;
@@ -1706,6 +1952,8 @@ export component AppWindow inherits Window {
                     Sep {}
                     ChoiceRow { text: root.tr.order; hint: root.tr.order-hint; items: [root.tr.order-fixed, root.tr.order-state]; current: root.s-order; selected(i) => { root.set-int("order", i); } }
                     Sep {}
+                    ToggleRow { text: root.tr.show-title; hint: root.tr.show-title-hint; on: root.s-title; toggled(v) => { root.set-bool("title", v); } }
+                    Sep {}
                     ToggleRow { text: root.tr.show-duration; on: root.s-duration; toggled(v) => { root.set-bool("duration", v); } }
                     Sep {}
                     ChoiceRow { text: root.tr.stuck; items: [root.tr.off, root.tr.min5, root.tr.min10, root.tr.min20]; current: root.s-stuck; selected(i) => { root.set-int("stuck", i); } }
@@ -1721,6 +1969,10 @@ export component AppWindow inherits Window {
                     ChoiceRow { text: root.tr.hide-fs; items: [root.tr.hide-off, root.tr.hide-q, root.tr.hide-all]; current: root.s-hide-fs; selected(i) => { root.set-int("hide-fs", i); } }
                 }
 
+                Btn {
+                    text: root.tr.setup;
+                    clicked => { root.open-setup(); }
+                }
                 Btn {
                     text: root.tr.quit;
                     clicked => { root.quit(); }

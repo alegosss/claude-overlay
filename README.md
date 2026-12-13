@@ -38,31 +38,42 @@ Lagan je: Rust + Slint sa softverskim crtanjem, bez preglednika i bez Electrona.
 
 Sve se uključuje i podešava u Postavkama (zupčanik).
 
+## Instalacija
+
+1. Preuzmi `claude-overlay.exe` (GitHub Releases) i pokreni ga.
+2. Otvori se prozor za postavljanje: odaberi jezik, pa što da napravi, pa **Instaliraj**.
+3. U otvorenim Claude Code sesijama upiši `/reload-plugins` (ili ih ponovno pokreni).
+
+*Download `claude-overlay.exe`, run it and follow the setup window; then type `/reload-plugins` in open Claude Code sessions.*
+
+Treba ti [Claude Code](https://claude.com/claude-code) (naredba `claude`), Windows 10 ili 11 i Pro ili Max pretplata za limite.
+
+Postavljanje:
+1. kopira program u `%LOCALAPPDATA%\Programs\Claude Overlay` (preuzeti exe zatim možeš obrisati),
+2. raspakira plugin pored njega (hook program je ugrađen u exe) i instalira ga naredbom `claude plugin`,
+3. postavlja statusnu liniju ako je još nemaš (prije toga sprema kopiju `settings.json.bak-overlay`),
+4. po izboru: pokretanje s Windowsom, prečac u izborniku Start i na radnoj površini,
+5. upisuje overlay u Postavke sustava > Aplikacije, s opcijom deinstalacije.
+
+Ponovno pokretanje preuzetog exe-a ažurira instalaciju. Popravak i uklanjanje su i u postavkama overlaya (**Postavljanje i uklanjanje**) i u Postavkama sustava > Aplikacije. Uklanjanje vraća Claude Code kakav je bio: briše plugin, statusnu liniju (samo ako je naša), pokretanje s Windowsom, prečace i program.
+
 ## Dijelovi
 
 | Dio | Što radi |
 |---|---|
-| `claude-overlay.exe` | Prozor. Sluša samo na `127.0.0.1`, s tokenom iz `%APPDATA%\claude-overlay\server.json`. |
-| `claude-overlay-hook.exe` | Mali program (~350 KB) koji Claude Code pokreće za svaki hook. Šalje događaj prozoru, a kod pitanja, dopuštenja i prijedloga čeka tvoj odgovor. Ako prozor ne radi, odmah izlazi i Claude radi kao inače. |
-| `plugin/` | Claude Code plugin: hookovi (`hooks/hooks.json`) i modul (`hooks/limits.ts`) za limite, Remote Control i prijavu sesije. |
+| `claude-overlay.exe` | Prozor i postavljanje. Sluša samo na `127.0.0.1`, s tokenom iz `%APPDATA%\claude-overlay\server.json`. |
+| `claude-overlay-hook.exe` (`hook/`) | Mali program (~350 KB) koji Claude Code pokreće za svaki hook. Šalje događaj prozoru, a kod pitanja, dopuštenja i prijedloga čeka tvoj odgovor. Ako prozor ne radi, odmah izlazi i Claude radi kao inače. Ugrađen je u `claude-overlay.exe`. |
+| `plugin/` | Claude Code plugin: hookovi (`hooks/hooks.json`) i modul (`hooks/limits.ts`) za limite, Remote Control i prijavu sesije. Također ugrađen u exe. |
 | `claude-overlay-hook.exe statusline` | Naredba za statusnu liniju (CLI): šalje limite i ispisuje kratak redak. |
 
-## Izrada i instalacija
+## Izrada iz izvornog koda
 
 ```powershell
 cargo build --release
-powershell -ExecutionPolicy Bypass -File install.ps1
+.\target\release\claude-overlay.exe
 ```
 
-`install.ps1`:
-1. kopira oba programa u `plugin\bin`,
-2. dodaje ovu mapu kao lokalni marketplace i instalira plugin `claude-overlay`,
-3. postavlja statusnu liniju ako je još nemaš (prije toga sprema kopiju `settings.json.bak-overlay`),
-4. uključuje pokretanje s Windowsom (osim uz `-NoStartup`) i pokreće overlay.
-
-Nakon instalacije u otvorenim sesijama upiši `/reload-plugins` (ili ih ponovno pokreni).
-
-Uklanjanje: `claude plugin uninstall claude-overlay@claude-overlay`, obriši `statusLine` iz `~/.claude/settings.json` i u postavkama overlaya isključi pokretanje s Windowsom.
+`build.rs` prvo izgradi hook program (zasebno, u svojoj mapi) i ugradi ga u `claude-overlay.exe`, zajedno s ikonom (`assets/icon.ico`, treba `windres` iz MSYS2/MinGW). Pokrenut izvan instalacijske mape, release exe otvara postavljanje; `--no-setup` ga preskače, `--setup` i `--uninstall` ga otvaraju. `install.ps1` radi isto: izgradi pa pokrene postavljanje.
 
 ## Kako radi
 
@@ -83,4 +94,10 @@ cargo build                 # debug build ima /dev/ endpointe za testove i svoju
 bash tools/demo.sh          # primjeri sesija
 bash tools/e2e.sh           # testovi od kraja do kraja (pitanja, dopuštenja, rokovi)
 powershell -File tools/snap.ps1 -Name claude-overlay   # snimka prozora
+```
+
+Postavljanje bez diranja prave instalacije: `CLAUDE_OVERLAY_INSTALL_DIR` mijenja instalacijsku mapu (tada se ne diraju ni Run zapis, prečaci ni Postavke > Aplikacije), a `CLAUDE_CONFIG_DIR` (Claude Codeova) mijenja `~/.claude`:
+
+```bash
+CLAUDE_OVERLAY_INSTALL_DIR="C:\\tmp\\co" CLAUDE_CONFIG_DIR="C:\\tmp\\claude" ./target/debug/claude-overlay.exe --setup
 ```

@@ -146,6 +146,11 @@ fn route(state: &Shared, method: &Method, url: &str, body: &str) -> (u16, String
                 "back" => {
                     st.hand_back();
                 }
+                // Open a session's task list, as a click on its row does.
+                "plan" => {
+                    st.settings.expanded = true;
+                    st.plan_open = Some(arg.to_string()).filter(|a| !a.is_empty());
+                }
                 "settings" => {
                     if let Ok(s) = serde_json::from_str(body) {
                         st.settings = s;

@@ -39,6 +39,7 @@ pub struct Settings {
     pub limit_eta: bool,   // estimate when the 5-hour limit runs out
     // Sessions
     pub show_duration: bool,
+    pub show_title: bool, // name a session by its title in the app (falls back to the folder)
     pub stuck: u8, // warn when a working session is silent: 0 off, 1 = 5, 2 = 10, 3 = 20 min
     // Window
     pub free_move: bool,          // drag anywhere instead of a fixed corner
@@ -59,9 +60,9 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { lang: 0, theme: 0, corner: 1, answer: true, wait: 1, sound: true, expanded: true, click_through: false, opacity_pct: 100, blur: false,
+        Settings { lang: 1, theme: 0, corner: 1, answer: true, wait: 1, sound: true, expanded: true, click_through: false, opacity_pct: 100, blur: false,
             notify_ask: true, notify_done: true, limit_warn: true, limit_eta: true,
-            show_duration: true, stuck: 2, free_move: false, pos: None, pos_bottom: false,
+            show_duration: true, show_title: false, stuck: 2, free_move: false, pos: None, pos_bottom: false,
             hotkey: 1, hide_fullscreen: 1, compact: 1, order: 0, done_keep: 2, width: 1, zoom: 0, weekly: 1, auto_collapse: 0, filter: 0, next_steps: true,
         }
     }
@@ -193,6 +194,126 @@ pub struct Session {
     pub busy_since: Option<Instant>,
     /// Claude's last reply, a few lines of it (preview on hover, question context).
     pub last_msg: String,
+    /// The task list the session keeps for the current turn, if any.
+    pub plan: Option<Plan>,
+}
+
+pub const TASK_PENDING: i32 = 0;
+pub const TASK_ACTIVE: i32 = 1;
+pub const TASK_DONE: i32 = 2;
+/// Deleted (TaskUpdate): kept so later task ids still point at the right item.
+const TASK_GONE: i32 = -1;
+
+/// A session's task list, rebuilt from the tools Claude uses to keep it:
+/// the desktop app's `update_plan`, and `TodoWrite` / `TaskCreate` /
+/// `TaskUpdate` in the CLI and VS Code.
+#[derive(Clone, Default)]
+pub struct Plan {
+    pub intro: String,
+    pub items: Vec<(String, i32)>,
+}
+
+impl Plan {
+    pub fn visible(&self) -> impl Iterator<Item = &(String, i32)> {
+        self.items.iter().filter(|(_, s)| *s != TASK_GONE)
+    }
+    pub fn total(&self) -> usize {
+        self.visible().count()
+    }
+    pub fn done(&self) -> usize {
+        self.visible().filter(|(_, s)| *s == TASK_DONE).count()
+    }
+    pub fn current(&self) -> Option<&str> {
+        self.visible().find(|(_, s)| *s == TASK_ACTIVE).map(|(t, _)| t.as_str())
+    }
+    /// The turn ended normally: the step still running is done.
+    fn finish(&mut self) {
+        for it in &mut self.items {
+            if it.1 == TASK_ACTIVE {
+                it.1 = TASK_DONE;
+            }
+        }
+    }
+}
+
+/// The Stop event's background tasks that are real work the session waits
+/// for. An "MCP task" is a standing watch (live updates for an artifact and
+/// the like) that can run for hours: the turn itself is over.
+fn background_work(p: &Value) -> Vec<Value> {
+    p["background_tasks"]
+        .as_array()
+        .map(|a| a.iter().filter(|t| t["type"].as_str() != Some("MCP task")).cloned().collect())
+        .unwrap_or_default()
+}
+
+fn task_state(s: &str) -> i32 {
+    match s {
+        "completed" | "done" => TASK_DONE,
+        "in_progress" => TASK_ACTIVE,
+        "deleted" => TASK_GONE,
+        _ => TASK_PENDING,
+    }
+}
+
+/// Applies one task-list tool call to the session's plan. Other tools: no change.
+fn apply_plan_tool(plan: &mut Option<Plan>, tool: &str, input: &Value) {
+    let text = |v: &Value| v.as_str().unwrap_or("").trim().to_string();
+    if tool.ends_with("__update_plan") {
+        if let Some(items) = input["items"].as_array() {
+            let intro = input["intro"].as_str().map(|s| s.trim().to_string());
+            let old_intro = plan.as_ref().map(|p| p.intro.clone()).unwrap_or_default();
+            *plan = Some(Plan {
+                intro: intro.unwrap_or(old_intro),
+                items: items.iter().map(|x| (text(&x["content"]), task_state(x["status"].as_str().unwrap_or("")))).collect(),
+            });
+        }
+        let Some(p) = plan.as_mut() else { return };
+        let n = p.items.len();
+        if input["advance"].as_bool() == Some(true) {
+            let cur = p.items.iter().position(|(_, s)| *s == TASK_ACTIVE);
+            if let Some(c) = cur {
+                p.items[c].1 = TASK_DONE;
+            }
+            let from = cur.map(|c| c + 1).unwrap_or(0);
+            if let Some(next) = (from..n).chain(0..from).find(|&k| p.items[k].1 == TASK_PENDING) {
+                p.items[next].1 = TASK_ACTIVE;
+            }
+        }
+        for d in input["done"].as_array().into_iter().flatten() {
+            if let Some(k) = d.as_u64().map(|k| k as usize).filter(|&k| k >= 1 && k <= n) {
+                p.items[k - 1].1 = TASK_DONE;
+            }
+        }
+        if let Some(k) = input["start"].as_u64().map(|k| k as usize).filter(|&k| k >= 1 && k <= n) {
+            p.items[k - 1].1 = TASK_ACTIVE;
+        }
+    } else if tool == "TodoWrite" {
+        if let Some(todos) = input["todos"].as_array() {
+            *plan = Some(Plan {
+                intro: String::new(),
+                items: todos.iter().map(|t| (text(&t["content"]), task_state(t["status"].as_str().unwrap_or("")))).collect(),
+            });
+        }
+    } else if tool == "TaskCreate" {
+        let subject = text(&input["subject"]);
+        if !subject.is_empty() {
+            plan.get_or_insert_with(Plan::default).items.push((subject, TASK_PENDING));
+        }
+    } else if tool == "TaskUpdate" {
+        // Task ids count from 1 in the order the tasks were created.
+        let id = input["taskId"].as_str().and_then(|s| s.parse::<usize>().ok()).or(input["taskId"].as_u64().map(|v| v as usize));
+        if let (Some(p), Some(k)) = (plan.as_mut(), id) {
+            if let Some(it) = p.items.get_mut(k.wrapping_sub(1)) {
+                if let Some(st) = input["status"].as_str() {
+                    it.1 = task_state(st);
+                }
+                let subj = text(&input["subject"]);
+                if !subj.is_empty() {
+                    it.0 = subj;
+                }
+            }
+        }
+    }
 }
 
 pub struct Question {
@@ -240,6 +361,8 @@ pub struct State {
     pub limits: Limits,
     pub settings: Settings,
     pub in_settings: bool,
+    /// The session whose task list is open (clicked in the list).
+    pub plan_open: Option<String>,
     /// Session ids in the order last drawn, for clicks.
     pub shown: Vec<String>,
     /// Notifications not yet shown (drained by the UI thread).
@@ -259,6 +382,8 @@ pub struct State {
     pub next_steps: std::collections::HashMap<String, (String, Vec<(String, String)>)>,
     /// Session ids with Remote Control on (from the desktop app's files).
     pub rc_ids: std::collections::HashSet<String>,
+    /// Session titles as the app shows them (session id -> title).
+    pub titles: std::collections::HashMap<String, String>,
 }
 
 impl State {
@@ -270,6 +395,7 @@ impl State {
             limits: Limits::load(),
             settings: Settings::load(),
             in_settings: false,
+            plan_open: None,
             shown: Vec::new(),
             notices: Vec::new(),
             alert: None,
@@ -280,6 +406,7 @@ impl State {
             pinned: Vec::new(),
             next_steps: std::collections::HashMap::new(),
             rc_ids: std::collections::HashSet::new(),
+            titles: std::collections::HashMap::new(),
         }
     }
 
@@ -338,6 +465,7 @@ impl State {
             remote: false,
             busy_since: None,
             last_msg: String::new(),
+            plan: None,
         });
         self.sessions.last_mut().unwrap()
     }
@@ -504,6 +632,17 @@ impl State {
             context = p["transcript_path"].as_str().map(last_text_in_transcript).unwrap_or_default();
         }
         let mut new_pending: Option<PendingKind> = None;
+        match event {
+            "PreToolUse" => apply_plan_tool(&mut s.plan, &tool, input),
+            // A new prompt starts a new list (the old one was for the last turn).
+            "UserPromptSubmit" => s.plan = None,
+            "Stop" if background_work(p).is_empty() => {
+                if let Some(pl) = s.plan.as_mut() {
+                    pl.finish();
+                }
+            }
+            _ => {}
+        }
 
         match event {
             "SessionStart" => {
@@ -590,10 +729,10 @@ impl State {
                     other_sel: vec![false],
                 });
             }
-            "Stop" if p["background_tasks"].as_array().is_some_and(|a| !a.is_empty()) => {
+            "Stop" if !background_work(p).is_empty() => {
                 // Not done: it waits for its own background work, which will
                 // wake it again.
-                let tasks = p["background_tasks"].as_array().unwrap();
+                let tasks = background_work(p);
                 let t = &tasks[0];
                 let what = [&t["description"], &t["command"]]
                     .iter()

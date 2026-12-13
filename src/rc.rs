@@ -4,6 +4,8 @@
 //!   (VS Code, desktop app and terminal alike);
 //! - the Claude desktop app: one file per session under
 //!   %APPDATA%\Claude\claude-code-sessions with `remoteControlUserEnabled`.
+//! The same files carry each session's title as the app shows it
+//! (`name` in Claude Code's record, `title` in the desktop app's).
 //! A background thread re-reads only the files that changed.
 
 use crate::{AppWindow, Shared, schedule_refresh};
@@ -30,8 +32,8 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
     let root = PathBuf::from(appdata).join("Claude").join("claude-code-sessions");
     let live = std::env::var("USERPROFILE").map(|h| PathBuf::from(h).join(".claude").join("sessions")).unwrap_or_default();
     std::thread::spawn(move || {
-        // file -> (modified, session ids with Remote Control on)
-        let mut cache: HashMap<PathBuf, (SystemTime, Vec<String>)> = HashMap::new();
+        // file -> (modified, what it says)
+        let mut cache: HashMap<PathBuf, (SystemTime, Info)> = HashMap::new();
         loop {
             let mut files = Vec::new();
             walk(&root, &mut files, 3);
@@ -40,29 +42,38 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
             }
             let day_ago = SystemTime::now() - Duration::from_secs(24 * 3600);
             let mut on: HashSet<String> = HashSet::new();
+            let mut titles: HashMap<String, String> = HashMap::new();
+            let mut own_titles: Vec<(String, String)> = Vec::new();
             for f in files {
                 let Ok(m) = std::fs::metadata(&f).and_then(|m| m.modified()) else { continue };
                 if m < day_ago {
                     continue; // old sessions are not running
                 }
-                let ids = match cache.get(&f) {
-                    Some((t, ids)) if *t == m => ids.clone(),
+                let info = match cache.get(&f) {
+                    Some((t, info)) if *t == m => info.clone(),
                     _ => {
-                        let ids = read(&f);
-                        cache.insert(f.clone(), (m, ids.clone()));
-                        ids
+                        let info = read(&f);
+                        cache.insert(f.clone(), (m, info.clone()));
+                        info
                     }
                 };
-                on.extend(ids);
+                on.extend(info.rc);
+                match info.title {
+                    Some((id, t)) if info.own => own_titles.push((id, t)),
+                    Some((id, t)) => {
+                        titles.insert(id, t);
+                    }
+                    None => {}
+                }
             }
+            // Claude Code's own record wins (it has a rename made in the CLI too).
+            titles.extend(own_titles);
             let changed = {
                 let mut st = state.lock().unwrap();
-                if st.rc_ids != on {
-                    st.rc_ids = on;
-                    true
-                } else {
-                    false
-                }
+                let changed = st.rc_ids != on || st.titles != titles;
+                st.rc_ids = on;
+                st.titles = titles;
+                changed
             };
             if changed {
                 schedule_refresh(weak.clone(), state.clone(), false);
@@ -86,22 +97,47 @@ fn alive(pid: u64) -> bool {
     }
 }
 
-fn read(f: &Path) -> Vec<String> {
-    let Ok(text) = std::fs::read_to_string(f) else { return Vec::new() };
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return Vec::new() };
+#[derive(Clone, Default)]
+struct Info {
+    /// Session ids with Remote Control on.
+    rc: Vec<String>,
+    /// (session id, title)
+    title: Option<(String, String)>,
+    /// From Claude Code's own record (not the desktop app's).
+    own: bool,
+}
+
+fn read(f: &Path) -> Info {
+    let Ok(text) = std::fs::read_to_string(f) else { return Info::default() };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return Info::default() };
+    let title = |id: Option<&str>, key: &str| {
+        let t = v[key].as_str().map(str::trim).filter(|t| !t.is_empty())?;
+        Some((id?.to_string(), t.to_string()))
+    };
     // Claude Code's own record of a running session.
     if let Some(pid) = v["pid"].as_u64() {
         let bridged = v["bridgeSessionId"].as_str().is_some_and(|b| !b.is_empty());
-        return match v["sessionId"].as_str() {
-            Some(id) if bridged && alive(pid) => vec![id.to_string()],
-            _ => Vec::new(),
+        let id = v["sessionId"].as_str();
+        let live = alive(pid);
+        return Info {
+            rc: match id {
+                Some(id) if bridged && live => vec![id.to_string()],
+                _ => Vec::new(),
+            },
+            title: if live { title(id, "name") } else { None },
+            own: true,
         };
     }
-    if v["remoteControlUserEnabled"].as_bool() != Some(true) || v["isArchived"].as_bool() == Some(true) {
-        return Vec::new();
+    if v["isArchived"].as_bool() == Some(true) {
+        return Info::default();
     }
-    ["cliSessionId", "lastAssistantCliSessionId"]
-        .iter()
-        .filter_map(|k| v[*k].as_str().map(String::from))
-        .collect()
+    Info {
+        rc: if v["remoteControlUserEnabled"].as_bool() == Some(true) {
+            ["cliSessionId", "lastAssistantCliSessionId"].iter().filter_map(|k| v[*k].as_str().map(String::from)).collect()
+        } else {
+            Vec::new()
+        },
+        title: title(v["cliSessionId"].as_str(), "title"),
+        own: false,
+    }
 }

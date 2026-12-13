@@ -1,0 +1,670 @@
+// Setup window: shown when the downloaded exe runs for the first time (and
+// from the overlay's settings, for repair or removal). Same look as the
+// overlay, but a bigger window of its own in the middle of the screen.
+
+import { Palette } from "std-widgets.slint";
+
+export struct SetupStep {
+    id: int,     // 0 files, 1 plugin, 2 status line, 3 autostart, 4 start menu, 5 desktop, 6 data
+    status: int, // 0 waiting, 1 running, 2 done, 3 failed, 4 skipped
+    note: string,
+}
+
+global C {
+    in-out property <bool> dark: true;
+    out property <color> bg: dark ? #1b1b1f : #f7f7f9;
+    out property <color> card: dark ? #ffffff0b : #ffffff;
+    out property <color> card-border: dark ? #ffffff14 : #00000012;
+    out property <color> border: dark ? #ffffff1f : #0000001a;
+    out property <color> text: dark ? #f2f2f4 : #18181b;
+    out property <color> muted: dark ? #a9a9b4 : #5a5a66;
+    out property <color> faint: dark ? #ffffff2a : #00000024;
+    out property <color> accent: dark ? #e8916f : #b4532f;
+    out property <color> accent-bg: dark ? #e8916f1f : #b4532f14;
+    out property <color> on-accent: dark ? #1d1d21 : #ffffff;
+    out property <color> green: dark ? #5ad69c : #0d7445;
+    out property <color> green-bg: dark ? #5ad69c1c : #0d744514;
+    out property <color> amber: dark ? #f5b452 : #9a5300;
+    out property <color> amber-bg: dark ? #f5b4521f : #d68c1e1a;
+    out property <color> red: dark ? #ff8f8f : #b02222;
+    out property <color> red-bg: dark ? #ff8f8f1f : #b0222214;
+    out property <color> hover: dark ? #ffffff10 : #0000000a;
+}
+
+component Icon inherits Path {
+    in property <string> d;
+    in property <color> color: C.muted;
+    in property <length> size: 18px;
+    width: size;
+    height: size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: d;
+    stroke: color;
+    stroke-width: 2px;
+    fill: transparent;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+}
+
+component Button inherits Rectangle {
+    in property <string> text;
+    in property <int> kind; // 0 secondary, 1 primary, 2 ghost, 3 danger
+    callback clicked;
+    height: 40px;
+    min-width: 110px;
+    border-radius: 10px;
+    property <color> base: kind == 1 ? C.accent : kind == 3 ? C.red : kind == 2 ? transparent : C.card;
+    background: kind == 1 || kind == 3 ? (ta.pressed ? base.darker(20%) : ta.has-hover ? base.darker(8%) : base) : (ta.has-hover ? C.hover : base);
+    animate background { duration: 140ms; }
+    border-width: kind == 0 ? 1px : 0;
+    border-color: C.border;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        Text {
+            text: root.text;
+            color: root.kind == 1 || root.kind == 3 ? C.on-accent : C.text;
+            font-size: 13.5px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Switch inherits Rectangle {
+    in property <bool> on;
+    in property <bool> locked;
+    callback toggled(bool);
+    width: 38px;
+    height: 22px;
+    border-radius: 11px;
+    opacity: locked ? 0.6 : 1;
+    background: on ? C.accent : (ta.has-hover ? C.faint.darker(10%) : C.faint);
+    animate background { duration: 160ms; }
+    Rectangle {
+        x: root.on ? root.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: #ffffff;
+        animate x { duration: 160ms; easing: ease-out; }
+    }
+    ta := TouchArea {
+        mouse-cursor: root.locked ? default : pointer;
+        clicked => { if !root.locked { root.toggled(!root.on); } }
+    }
+}
+
+component OptionRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <string> hint;
+    in property <string> badge;
+    in property <bool> on;
+    in property <bool> locked;
+    in property <bool> last;
+    callback toggled(bool);
+    background: ta.has-hover && !locked ? C.hover : transparent;
+    ta := TouchArea {
+        mouse-cursor: root.locked ? default : pointer;
+        clicked => { if !root.locked { root.toggled(!root.on); } }
+    }
+    HorizontalLayout {
+        padding: 14px;
+        padding-left: 16px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Icon { d: root.icon; size: 18px; }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                Text { text: root.text; font-size: 13.5px; font-weight: 600; color: C.text; vertical-alignment: center; }
+                if root.badge != "": Rectangle {
+                    border-radius: 6px;
+                    background: C.accent-bg;
+                    HorizontalLayout {
+                        padding-left: 7px;
+                        padding-right: 7px;
+                        padding-top: 1px;
+                        padding-bottom: 1px;
+                        Text { text: root.badge; font-size: 11px; color: C.accent; font-weight: 600; }
+                    }
+                }
+            }
+            Text { text: root.hint; font-size: 12px; color: C.muted; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Switch { on: root.on; locked: root.locked; toggled(v) => { root.toggled(v); } }
+        }
+    }
+    if !root.last: Rectangle {
+        x: 48px;
+        y: parent.height - 1px;
+        width: parent.width - 48px;
+        height: 1px;
+        background: C.card-border;
+    }
+}
+
+component Feature inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+    horizontal-stretch: 1;
+    preferred-width: 200px; // equal columns
+    border-radius: 14px;
+    background: C.card;
+    border-width: 1px;
+    border-color: C.card-border;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        alignment: start;
+        HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 10px;
+                background: C.accent-bg;
+                Icon { d: root.icon; color: C.accent; size: 18px; }
+            }
+        }
+        Text { text: root.title; font-size: 13.5px; font-weight: 600; color: C.text; }
+        Text { text: root.text; font-size: 12px; color: C.muted; wrap: word-wrap; }
+    }
+}
+
+component StepIcon inherits Rectangle {
+    in property <int> status;
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: status == 2 ? C.green-bg : status == 3 ? C.red-bg : transparent;
+    border-width: status == 0 || status == 1 || status == 4 ? 2px : 0;
+    border-color: status == 1 ? C.accent : C.faint;
+    if root.status == 1: Rectangle {
+        width: 10px;
+        height: 10px;
+        border-radius: 5px;
+        background: C.accent;
+        opacity: 0.35 + 0.65 * abs(sin(animation-tick() / 1000ms * 240deg));
+    }
+    if root.status == 2: Icon { d: "M6 12.5l4 4L18 8"; color: C.green; size: 15px; }
+    if root.status == 3: Icon { d: "M7 7l10 10 M17 7L7 17"; color: C.red; size: 14px; }
+    if root.status == 4: Rectangle { width: 9px; height: 2px; background: C.faint; }
+}
+
+export component SetupWindow inherits Window {
+    title: "Claude Overlay";
+    icon: @image-url("../assets/icon.png");
+    no-frame: true;
+    width: 600px;
+    height: 690px;
+    // Size in logical px, for centring before the window exists.
+    out property <float> width-px: 600;
+    out property <float> height-px: 690;
+    background: C.bg;
+    default-font-family: "Segoe UI";
+    default-font-size: 13px;
+
+    in-out property <int> lang; // 0 hr, 1 en
+    in property <image> flag-hr;
+    in property <image> flag-en;
+    in-out property <int> page; // 0 welcome, 1 options, 2 progress, 3 confirm removal
+    in property <bool> installed;         // an install already exists
+    in property <bool> running-installed; // we are that installed copy
+    in property <int> cli-state;          // 0 looking, 1 found, 2 missing
+    in property <string> cli-version;
+    in property <string> install-path;
+    in-out property <bool> opt-status: true;
+    in-out property <bool> opt-autostart: true;
+    in-out property <bool> opt-startmenu: true;
+    in-out property <bool> opt-desktop: false;
+    in-out property <bool> opt-remove-data: false;
+    in property <[SetupStep]> steps;
+    in property <bool> removing;  // the progress page is for removal
+    in property <bool> finished;
+    in property <bool> failed;
+
+    callback set-lang(int);
+    callback start-install();
+    callback start-uninstall();
+    callback open-overlay();
+    callback close-window();
+    callback minimize();
+    callback drag();
+
+    init => { C.dark = Palette.color-scheme != ColorScheme.light; }
+
+    function t(hr: string, en: string) -> string { return root.lang == 0 ? hr : en; }
+    function step-name(id: int) -> string {
+        if id == 0 { return root.removing ? t("Brisanje programa", "Removing the program") : t("Kopiranje programa", "Copying the program"); }
+        if id == 1 { return root.removing ? t("Uklanjanje plugina iz Claude Codea", "Removing the Claude Code plugin") : t("Plugin za Claude Code", "Claude Code plugin"); }
+        if id == 2 { return root.removing ? t("Uklanjanje statusne linije", "Removing the status line") : t("Statusna linija s limitima", "Status line with limits"); }
+        if id == 3 { return root.removing ? t("Isključivanje pokretanja s Windowsom", "Turning off start with Windows") : t("Pokretanje s Windowsom", "Start with Windows"); }
+        if id == 4 { return root.removing ? t("Brisanje prečaca", "Removing shortcuts") : t("Prečac u izborniku Start", "Start menu shortcut"); }
+        if id == 5 { return t("Prečac na radnoj površini", "Desktop shortcut"); }
+        return t("Brisanje postavki i podataka", "Deleting settings and data");
+    }
+
+    // ---- title bar: drag anywhere on it, language, minimise, close ----
+    title-bar := Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 52px;
+        TouchArea {
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.drag(); }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 12px;
+            spacing: 6px;
+            alignment: end;
+            for f[i] in [root.flag-hr, root.flag-en]: Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 44px;
+                height: 28px;
+                border-radius: 8px;
+                background: root.lang == i ? C.accent-bg : (fta.has-hover ? C.hover : transparent);
+                border-width: root.lang == i ? 1px : 0;
+                border-color: C.accent;
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 4px;
+                    alignment: center;
+                    Image { source: f; width: 14px; height: 10px; y: (parent.height - self.height) / 2; }
+                    Text { text: i == 0 ? "HR" : "EN"; font-size: 11px; font-weight: 600; color: root.lang == i ? C.accent : C.muted; vertical-alignment: center; }
+                }
+                fta := TouchArea { mouse-cursor: pointer; clicked => { root.set-lang(i); } }
+            }
+            Rectangle { width: 6px; }
+            for b[i] in ["M6 12h12", "M7 7l10 10 M17 7L7 17"]: Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 34px;
+                height: 30px;
+                border-radius: 8px;
+                background: bta.has-hover ? (i == 1 ? C.red-bg : C.hover) : transparent;
+                Icon { d: b; size: 15px; color: bta.has-hover && i == 1 ? C.red : C.muted; }
+                bta := TouchArea {
+                    clicked => { if i == 0 { root.minimize(); } else { root.close-window(); } }
+                }
+            }
+        }
+    }
+
+    // ---- 0: welcome ----
+    if root.page == 0: VerticalLayout {
+        y: 52px;
+        height: parent.height - 52px;
+        padding-left: 36px;
+        padding-right: 36px;
+        padding-bottom: 28px;
+        spacing: 0;
+        Image {
+            source: @image-url("../assets/icon.png");
+            height: 104px;
+            image-fit: contain;
+        }
+        Rectangle { height: 18px; }
+        Text {
+            text: "Claude Overlay";
+            font-size: 30px;
+            font-weight: 700;
+            color: C.text;
+            horizontal-alignment: center;
+        }
+        Rectangle { height: 8px; }
+        Text {
+            text: t("Sve tvoje Claude Code sesije u jednom malom prozoru koji je uvijek na vrhu.",
+                    "All your Claude Code sessions in one small window that stays on top.");
+            font-size: 14.5px;
+            color: C.muted;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+        Rectangle { height: 26px; }
+        VerticalLayout {
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 12px;
+                Feature {
+                    icon: "M4 6h16 M4 12h16 M4 18h10";
+                    title: t("Sesije uživo", "Live sessions");
+                    text: t("Što radi, što čeka i što je gotovo: CLI, VS Code i Claude Desktop.", "What's working, waiting or done: CLI, VS Code and Claude Desktop.");
+                }
+                Feature {
+                    icon: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z";
+                    title: t("Odgovori odmah", "Answer right away");
+                    text: t("Pitanja i dopuštenja rješavaš u overlayu, bez traženja prozora.", "Questions and permission requests, answered in the overlay.");
+                }
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                Feature {
+                    icon: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M12 7v5l3 2";
+                    title: t("Limiti na oku", "Limits at a glance");
+                    text: t("5-satni i tjedni limit s vremenom do resetiranja.", "5-hour and weekly limits, with time until they reset.");
+                }
+                Feature {
+                    icon: "M13 2 4 14h8l-1 8 9-12h-8l1-8z";
+                    title: t("Lagan", "Lightweight");
+                    text: t("Rust, bez preglednika: oko 20 MB RAM-a i 0 % CPU-a u mirovanju.", "Rust, no browser: about 20 MB of RAM and 0% CPU when idle.");
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            if root.installed: Button {
+                kind: 2;
+                text: t("Ukloni", "Uninstall");
+                clicked => { root.page = 3; }
+            }
+            Button {
+                kind: 1;
+                min-width: 150px;
+                text: root.running-installed ? t("Popravi instalaciju", "Repair install")
+                    : root.installed ? t("Ažuriraj", "Update") : t("Započni", "Get started");
+                clicked => { root.page = 1; }
+            }
+        }
+    }
+
+    // ---- 1: options ----
+    if root.page == 1: VerticalLayout {
+        y: 52px;
+        height: parent.height - 52px;
+        padding-left: 36px;
+        padding-right: 36px;
+        padding-bottom: 28px;
+        spacing: 0;
+        Text { text: t("Postavljanje", "Setup"); font-size: 24px; font-weight: 700; color: C.text; }
+        Rectangle { height: 6px; }
+        Text {
+            text: t("Odaberi što da napravim. Sve osim plugina može se kasnije promijeniti u postavkama overlaya.",
+                    "Choose what to set up. Everything but the plugin can be changed later in the overlay's settings.");
+            font-size: 13px;
+            color: C.muted;
+            wrap: word-wrap;
+        }
+        Rectangle { height: 18px; }
+        // Claude Code detection
+        Rectangle {
+            border-radius: 12px;
+            background: root.cli-state == 1 ? C.green-bg : root.cli-state == 2 ? C.amber-bg : C.card;
+            border-width: root.cli-state == 0 ? 1px : 0;
+            border-color: C.card-border;
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        d: root.cli-state == 2 ? "M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z M12 9v4 M12 17h.01" : "M4 17l6-5-6-5 M12 19h8";
+                        color: root.cli-state == 1 ? C.green : root.cli-state == 2 ? C.amber : C.muted;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.cli-state == 0 ? t("Tražim Claude Code…", "Looking for Claude Code…")
+                            : root.cli-state == 1 ? t("Claude Code je pronađen", "Claude Code found") + (root.cli-version != "" ? " · " + root.cli-version : "")
+                            : t("Claude Code nije pronađen", "Claude Code not found");
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        color: root.cli-state == 1 ? C.green : root.cli-state == 2 ? C.amber : C.text;
+                    }
+                    if root.cli-state == 2: Text {
+                        text: t("Overlay radi uz Claude Code. Instaliraj ga (claude.com/claude-code), pa ponovno pokreni ovo postavljanje. Ostali koraci mogu i bez njega.",
+                                "The overlay works with Claude Code. Install it (claude.com/claude-code), then run this setup again. The other steps work without it.");
+                        font-size: 12px;
+                        color: C.muted;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+        Rectangle { height: 14px; }
+        Rectangle {
+            border-radius: 12px;
+            background: C.card;
+            border-width: 1px;
+            border-color: C.card-border;
+            clip: true;
+            VerticalLayout {
+                OptionRow {
+                    icon: "M12 2v6 M8 4v4 M16 4v4 M6 8h12v4a6 6 0 0 1-12 0z M12 18v4";
+                    text: t("Plugin za Claude Code", "Claude Code plugin");
+                    badge: t("Obavezno", "Required");
+                    hint: t("Šalje overlayu stanje sesija, pitanja i dopuštenja i vraća tvoje odgovore.", "Sends session status, questions and permission requests to the overlay and returns your answers.");
+                    on: true;
+                    locked: true;
+                }
+                OptionRow {
+                    icon: "M4 17l6-5-6-5 M12 19h8";
+                    text: t("Limiti u terminalu", "Limits in the terminal");
+                    hint: t("Statusna linija za CLI. Postavlja se samo ako već nemaš svoju.", "A status line for the CLI. Only set if you don't have one already.");
+                    on: root.opt-status;
+                    toggled(v) => { root.opt-status = v; }
+                }
+                OptionRow {
+                    icon: "M12 2v10 M18.4 6.6a9 9 0 1 1-12.8 0";
+                    text: t("Pokreni s Windowsom", "Start with Windows");
+                    hint: t("Overlay je spreman čim se prijaviš.", "The overlay is ready as soon as you sign in.");
+                    on: root.opt-autostart;
+                    toggled(v) => { root.opt-autostart = v; }
+                }
+                OptionRow {
+                    icon: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z";
+                    text: t("Prečac u izborniku Start", "Start menu shortcut");
+                    hint: t("Pronađeš ga pretragom „Claude Overlay”.", "Find it by searching for \"Claude Overlay\".");
+                    on: root.opt-startmenu;
+                    toggled(v) => { root.opt-startmenu = v; }
+                }
+                OptionRow {
+                    icon: "M3 5h18v12H3z M8 21h8 M12 17v4";
+                    text: t("Prečac na radnoj površini", "Desktop shortcut");
+                    hint: t("Ikona na radnoj površini.", "An icon on your desktop.");
+                    on: root.opt-desktop;
+                    last: true;
+                    toggled(v) => { root.opt-desktop = v; }
+                }
+            }
+        }
+        Rectangle { height: 12px; }
+        HorizontalLayout {
+            spacing: 8px;
+            Icon { d: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"; size: 14px; y: (parent.height - self.height) / 2; }
+            Text { text: root.install-path; font-size: 11.5px; color: C.muted; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            Button { kind: 2; text: t("Natrag", "Back"); clicked => { root.page = 0; } }
+            Button {
+                kind: 1;
+                min-width: 150px;
+                text: root.installed ? t("Ažuriraj", "Update") : t("Instaliraj", "Install");
+                clicked => { root.start-install(); }
+            }
+        }
+    }
+
+    // ---- 2: progress / result ----
+    if root.page == 2: VerticalLayout {
+        y: 52px;
+        height: parent.height - 52px;
+        padding-left: 36px;
+        padding-right: 36px;
+        padding-bottom: 28px;
+        spacing: 0;
+        Text {
+            text: !root.finished ? (root.removing ? t("Uklanjam…", "Removing…") : t("Instaliram…", "Installing…"))
+                : root.failed ? t("Nešto nije uspjelo", "Something went wrong")
+                : root.removing ? t("Claude Overlay je uklonjen", "Claude Overlay is removed") : t("Sve je spremno", "All set");
+            font-size: 24px;
+            font-weight: 700;
+            color: C.text;
+        }
+        Rectangle { height: 6px; }
+        Text {
+            text: !root.finished ? t("Ovo traje nekoliko sekundi.", "This takes a few seconds.")
+                : root.failed ? t("Pogledaj korak s crvenom oznakom. Možeš pokušati ponovno.", "See the step marked in red. You can try again.")
+                : root.removing ? t("Hvala na isprobavanju.", "Thanks for trying it out.")
+                : t("Overlay je instaliran i povezan s Claude Codeom.", "The overlay is installed and connected to Claude Code.");
+            font-size: 13px;
+            color: C.muted;
+            wrap: word-wrap;
+        }
+        Rectangle { height: 18px; }
+        Rectangle {
+            border-radius: 12px;
+            background: C.card;
+            border-width: 1px;
+            border-color: C.card-border;
+            VerticalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                for s in root.steps: HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 14px;
+                    VerticalLayout { alignment: start; StepIcon { status: s.status; } }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: root.step-name(s.id);
+                            font-size: 13.5px;
+                            font-weight: s.status == 1 ? 600 : 400;
+                            color: s.status == 0 || s.status == 4 ? C.muted : C.text;
+                            min-height: 24px;
+                            vertical-alignment: center;
+                        }
+                        if s.note != "": Text {
+                            text: s.note;
+                            font-size: 12px;
+                            color: s.status == 3 ? C.red : C.muted;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 14px; }
+        if root.finished && !root.failed && !root.removing: Rectangle {
+            border-radius: 12px;
+            background: C.accent-bg;
+            VerticalLayout {
+                padding: 16px;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Icon { d: "M21 12a9 9 0 1 1-3-6.7 M21 4v5h-5"; color: C.accent; y: 1px; }
+                    Text {
+                        text: t("Ponovno pokreni otvorene Claude Code sesije ili u svakoj upiši /reload-plugins.",
+                                "Restart open Claude Code sessions, or type /reload-plugins in each.");
+                        font-size: 12.5px;
+                        color: C.text;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Icon { d: "M3 6h18v12H3z M7 10h.01 M11 10h.01 M15 10h.01 M7 14h10"; color: C.accent; y: 1px; }
+                    Text {
+                        text: t("Ctrl+Alt+C prikazuje i skriva overlay. Postavke su pod zupčanikom.",
+                                "Ctrl+Alt+C shows and hides the overlay. Settings are under the gear.");
+                        font-size: 12.5px;
+                        color: C.text;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        if root.finished: HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            if root.failed: Button { kind: 0; text: t("Pokušaj ponovno", "Try again"); clicked => { root.page = root.removing ? 3 : 1; } }
+            Button { kind: root.removing || root.failed ? 1 : 2; text: t("Zatvori", "Close"); clicked => { root.close-window(); } }
+            if !root.removing && !root.failed: Button { kind: 1; min-width: 150px; text: t("Otvori overlay", "Open the overlay"); clicked => { root.open-overlay(); } }
+        }
+    }
+
+    // ---- 3: confirm removal ----
+    if root.page == 3: VerticalLayout {
+        y: 52px;
+        height: parent.height - 52px;
+        padding-left: 36px;
+        padding-right: 36px;
+        padding-bottom: 28px;
+        spacing: 0;
+        Text { text: t("Ukloniti Claude Overlay?", "Uninstall Claude Overlay?"); font-size: 24px; font-weight: 700; color: C.text; }
+        Rectangle { height: 6px; }
+        Text {
+            text: t("Uklanjam plugin iz Claude Codea, statusnu liniju ako je moja, pokretanje s Windowsom, prečace i sam program. Claude Code nakon toga radi kao prije.",
+                    "This removes the plugin from Claude Code, the status line if it is mine, start with Windows, the shortcuts and the program itself. Claude Code then works as before.");
+            font-size: 13px;
+            color: C.muted;
+            wrap: word-wrap;
+        }
+        Rectangle { height: 18px; }
+        Rectangle {
+            border-radius: 12px;
+            background: C.card;
+            border-width: 1px;
+            border-color: C.card-border;
+            clip: true;
+            OptionRow {
+                icon: "M3 6h18 M8 6V4h8v2 M6 6l1 14h10l1-14";
+                text: t("Obriši i postavke", "Also delete settings");
+                hint: t("Položaj, izgled i zadnje poznate limite. Bez ovoga ostaju za ponovnu instalaciju.", "Position, look and last known limits. Otherwise they stay for a reinstall.");
+                on: root.opt-remove-data;
+                last: true;
+                toggled(v) => { root.opt-remove-data = v; }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: end;
+            Button { kind: 2; text: t("Odustani", "Cancel"); clicked => { root.page = 0; } }
+            Button { kind: 3; min-width: 150px; text: t("Ukloni", "Uninstall"); clicked => { root.start-uninstall(); } }
+        }
+    }
+
+    // A thin frame, like the overlay's.
+    Rectangle {
+        border-width: 1px;
+        border-color: C.border;
+    }
+}

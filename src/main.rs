@@ -7,6 +7,8 @@ mod i18n;
 mod model;
 mod rc;
 mod server;
+mod setup;
+mod setup_ui;
 mod win;
 
 use model::{PendingKind, State};
@@ -19,6 +21,9 @@ slint::include_modules!();
 pub type Shared = Arc<Mutex<State>>;
 
 fn main() {
+    if setup_first() {
+        return;
+    }
     win::set_zoom_env(model::Settings::load().zoom_factor());
     // After a restart (new size), wait for the old copy to let go.
     let restarted = std::env::args().any(|a| a == "--restart");
@@ -111,6 +116,7 @@ fn main() {
                     && s.open_pending().is_none()
                 {
                     s.settings.expanded = false;
+                    s.plan_open = None;
                     s.settings.save();
                     changed = true;
                 }
@@ -154,6 +160,28 @@ fn main() {
 }
 
 /// A language flag (Wikimedia Commons), stored as width, height, RGBA bytes.
+/// Shows the setup window instead of the overlay when this exe isn't the
+/// installed copy (first run of the download), or for --setup / --uninstall.
+/// Returns true when this process should end afterwards.
+fn setup_first() -> bool {
+    let args: Vec<String> = std::env::args().collect();
+    let has = |a: &str| args.iter().any(|x| x == a);
+    let start = if has("--uninstall") {
+        setup_ui::Start::Uninstall
+    } else if has("--setup") || (!cfg!(debug_assertions) && !setup::running_installed() && !has("--no-setup")) {
+        setup_ui::Start::Welcome
+    } else {
+        return false;
+    };
+    win::set_zoom_env(1.0);
+    match setup_ui::run(start) {
+        setup_ui::After::OpenOverlay => setup::launch_installed(),
+        setup_ui::After::DeleteInstallDir => setup::delete_dir_after_exit(),
+        setup_ui::After::Nothing => {}
+    }
+    true
+}
+
 fn flag(raw: &[u8]) -> slint::Image {
     let (w, h) = (raw[0] as u32, raw[1] as u32);
     let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&raw[2..], w, h);
@@ -293,6 +321,7 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     app.set_s_limit_warn(st.settings.limit_warn);
     app.set_s_limit_eta(st.settings.limit_eta);
     app.set_s_duration(st.settings.show_duration);
+    app.set_s_title(st.settings.show_title);
     app.set_s_stuck(st.settings.stuck as i32);
     app.set_s_hotkey(st.settings.hotkey as i32);
     app.set_s_hide_fs(st.settings.hide_fullscreen as i32);
@@ -369,13 +398,17 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
             Some(b) if show_dur && s.status <= model::WAITING && b.elapsed().as_secs() >= 60 => i18n::duration(b.elapsed().as_secs()),
             _ => String::new(),
         };
+        let title = st.titles.get(&s.id).filter(|t| st.settings.show_title && !t.trim().is_empty());
         SessionRow {
-            name: s.name.clone().into(),
+            name: title.unwrap_or(&s.name).clone().into(),
             src: s.entry.clone().into(),
             status: s.status,
             label: if stuck { i18n::stuck_label(lang).into() } else { i18n::status_label(lang, s.status).into() },
             line: if stuck {
                 i18n::stuck_line(lang, quiet).into()
+            } else if let Some(step) = s.plan.as_ref().and_then(|p| p.current()).filter(|_| s.status == model::RUNNING) {
+                // Working through its task list: the step it is on says more than the tool.
+                model::short(step, 120).into()
             } else {
                 model::short(&i18n::activity(lang, &s.activity), 120).into()
             },
@@ -387,9 +420,12 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
             pinned: st.pinned.contains(&s.id),
             preview: if s.status == model::DONE { s.last_msg.clone().into() } else { SharedString::new() },
             can_answer: st.has_pending(&s.id),
+            plan_done: s.plan.as_ref().map_or(0, |p| p.done() as i32),
+            plan_total: s.plan.as_ref().map_or(0, |p| p.total() as i32),
         }
     };
     let rows: Vec<SessionRow> = vis.iter().map(|&i| make_row(i)).collect();
+    let plan_row = st.plan_open.as_ref().and_then(|id| st.sessions.iter().position(|s| s.id == *id)).map(make_row);
     app.set_has_top(top_i.is_some());
     if let Some(t) = top_i {
         app.set_top(make_row(t));
@@ -481,6 +517,29 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
         }
     } else {
         app.set_queue_text(SharedString::new());
+        // A session's task list, opened from the list.
+        let open_plan = st.plan_open.as_ref().and_then(|id| st.sessions.iter().position(|s| s.id == *id));
+        match open_plan.filter(|&i| st.sessions[i].plan.is_some()) {
+            Some(i) if st.settings.expanded => {
+                view = 5;
+                let s = &st.sessions[i];
+                let plan = s.plan.as_ref().unwrap();
+                if let Some(r) = plan_row.clone() {
+                    app.set_plan_row(r);
+                }
+                app.set_plan_intro(plan.intro.clone().into());
+                let items: Vec<PlanItem> = plan.visible().map(|(t, k)| PlanItem { text: t.clone().into(), state: *k }).collect();
+                app.set_plan_items(ModelRc::new(VecModel::from(items)));
+                let pinned = st.pinned.contains(&s.id);
+                app.set_pin_text(match (lang, pinned) {
+                    (0, false) => "Prikvači na vrh",
+                    (0, true) => "Otkvači",
+                    (_, false) => "Pin to top",
+                    (_, true) => "Unpin",
+                }.into());
+            }
+            _ => {}
+        }
     }
     if st.in_settings {
         view = 4;
@@ -544,12 +603,19 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
     }));
     app.on_collapse(act(app, state, |s| {
         s.settings.expanded = false;
+        s.plan_open = None;
         s.settings.save();
     }));
     app.on_open_settings(act(app, state, |s| s.in_settings = true));
     app.on_close_settings(act(app, state, |s| s.in_settings = false));
     app.on_quit(|| {
         let _ = slint::quit_event_loop();
+    });
+    // Its own process: the setup window may stop or replace this one.
+    app.on_open_setup(|| {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).arg("--setup").env_remove("SLINT_SCALE_FACTOR").spawn();
+        }
     });
     app.on_size_changed({
         let weak = app.as_weak();
@@ -584,6 +650,7 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
             "limit-warn" => st.limit_warn = v,
             "limit-eta" => st.limit_eta = v,
             "duration" => st.show_duration = v,
+            "title" => st.show_title = v,
             "next-steps" => st.next_steps = v,
             "autostart" => {
                 win::set_autostart(v);
@@ -700,11 +767,34 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
                 if let Some(app) = weak.upgrade() {
                     refresh(&app, &st);
                 }
+            } else if s.session(&id).is_some_and(|x| x.plan.is_some()) {
+                // It keeps a task list: show it (the app opens from there).
+                s.plan_open = Some(id);
+                drop(s);
+                if let Some(app) = weak.upgrade() {
+                    refresh(&app, &st);
+                }
             } else if let Some(sess) = s.session(&id) {
                 win::focus_app(&sess.entry, &sess.cwd);
             }
         });
     }
+
+    // Task list screen
+    app.on_close_plan(act(app, state, |s| s.plan_open = None));
+    app.on_plan_open_session(act(app, state, |s| {
+        if let Some(sess) = s.plan_open.as_ref().and_then(|id| s.session(id)) {
+            win::focus_app(&sess.entry, &sess.cwd);
+        }
+    }));
+    app.on_plan_pin(act(app, state, |s| {
+        let Some(id) = s.plan_open.clone() else { return };
+        if let Some(p) = s.pinned.iter().position(|x| *x == id) {
+            s.pinned.remove(p);
+        } else {
+            s.pinned.push(id);
+        }
+    }));
 
     // Questions
     app.on_pick_option(act1(app, state, |s, i: i32| s.pick_option(i.max(0) as usize)));
@@ -713,6 +803,19 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
         let weak = app.as_weak();
         let st = state.clone();
         app.on_other_edited(move |text| {
+            // The box is multi-line so long answers wrap; Enter still sends.
+            if text.contains(['\n', '\r']) {
+                let clean: String = text.chars().filter(|c| *c != '\n' && *c != '\r').collect();
+                let mut s = st.lock().unwrap();
+                s.set_other(&clean);
+                s.send_question();
+                drop(s);
+                if let Some(app) = weak.upgrade() {
+                    app.set_q_other(clean.into());
+                    refresh(&app, &st);
+                }
+                return;
+            }
             let changed = st.lock().unwrap().set_other(&text);
             if changed {
                 if let Some(app) = weak.upgrade() {
