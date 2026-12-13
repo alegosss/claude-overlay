@@ -729,11 +729,7 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
     // Right click pins a session to the top (or unpins it).
     app.on_pin_clicked(act1(app, state, |s, i: i32| {
         if let Some(id) = s.shown.get(i as usize).cloned() {
-            if let Some(p) = s.pinned.iter().position(|x| *x == id) {
-                s.pinned.remove(p);
-            } else {
-                s.pinned.push(id);
-            }
+            s.toggle_pin(id);
         }
     }));
 
@@ -773,11 +769,8 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
         }
     }));
     app.on_plan_pin(act(app, state, |s| {
-        let Some(id) = s.plan_open.clone() else { return };
-        if let Some(p) = s.pinned.iter().position(|x| *x == id) {
-            s.pinned.remove(p);
-        } else {
-            s.pinned.push(id);
+        if let Some(id) = s.plan_open.clone() {
+            s.toggle_pin(id);
         }
     }));
 

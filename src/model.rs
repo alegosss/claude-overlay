@@ -450,6 +450,15 @@ impl State {
         self.pending.iter().filter(|p| p.answer.is_none() && !p.parked).count()
     }
 
+    /// Pins a session to the top of the list, or unpins it.
+    pub fn toggle_pin(&mut self, id: String) {
+        if let Some(p) = self.pinned.iter().position(|x| *x == id) {
+            self.pinned.remove(p);
+        } else {
+            self.pinned.push(id);
+        }
+    }
+
     pub fn session(&self, id: &str) -> Option<&Session> {
         self.sessions.iter().find(|s| s.id == id)
     }

@@ -135,14 +135,7 @@ fn route(state: &Shared, method: &Method, url: &str, body: &str) -> (u16, String
                 "focus" => {
                     st.focus_pending(arg);
                 }
-                "pin" => {
-                    let id = arg.to_string();
-                    if let Some(p) = st.pinned.iter().position(|x| *x == id) {
-                        st.pinned.remove(p);
-                    } else {
-                        st.pinned.push(id);
-                    }
-                }
+                "pin" => st.toggle_pin(arg.to_string()),
                 "back" => {
                     st.hand_back();
                 }
