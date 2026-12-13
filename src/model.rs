@@ -31,7 +31,7 @@ pub struct Settings {
     pub expanded: bool,
     pub click_through: bool,
     pub opacity_pct: u8, // background opacity, 30..=100
-    pub blur: bool,
+    pub blur: bool, // no longer used (blur follows opacity); kept so saved settings stay the same
     // Notifications: a glow around the overlay (plus `sound`) when ...
     pub notify_ask: bool,  // ... a session asks something
     pub notify_done: bool, // ... a session finishes or fails

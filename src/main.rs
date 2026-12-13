@@ -318,6 +318,28 @@ fn fill<T: Clone + PartialEq + 'static>(cur: ModelRc<T>, rows: Vec<T>, set: impl
 }
 
 thread_local! {
+    static CLOCK: slint::Timer = slint::Timer::default();
+}
+
+/// Runs the clock for the pulsing dots and spinners (`Theme.clock`) while one
+/// is on screen, at about 15 frames a second instead of the full frame rate.
+fn animate(app: &AppWindow, on: bool) {
+    CLOCK.with(|t| {
+        if on && !t.running() {
+            let weak = app.as_weak();
+            let start = std::time::Instant::now();
+            t.start(slint::TimerMode::Repeated, Duration::from_millis(66), move || {
+                if let Some(app) = weak.upgrade() {
+                    app.global::<Theme>().set_clock(start.elapsed().as_millis() as i64);
+                }
+            });
+        } else if !on && t.running() {
+            t.stop();
+        }
+    });
+}
+
+thread_local! {
     /// The language the UI strings were last set for.
     static TR_LANG: std::cell::Cell<Option<u8>> = const { std::cell::Cell::new(None) };
 }
@@ -548,6 +570,12 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     }
     app.set_view(view);
     let visible = st.visible();
+    // What moves: a working or waiting session's dot, the waiting dot above a
+    // question or permission, and the running step of an open task list (also
+    // of a session that stopped with an error).
+    let plan_spins = view == 5 && st.plan_open.as_ref().and_then(|id| st.session(id)).and_then(|s| s.plan.as_ref()).is_some_and(|p| p.current().is_some());
+    let moving = matches!(view, 2 | 3) || plan_spins || st.sessions.iter().any(|s| s.status <= model::WAITING);
+    animate(app, visible && view != 4 && moving);
     let look = win::Look {
         blur: frost,
         dark: app.get_is_dark(),

@@ -136,6 +136,10 @@ export struct Tr {
 
 export global Theme {
     in-out property <bool> dark: true;
+    // Clock for the pulsing dots and spinners. Rust advances it about 15 times
+    // a second while one is on screen: animation-tick() would redraw at the
+    // full frame rate the whole time a session works.
+    in-out property <duration> clock;
     // Background opacity (0.3 .. 1). Text stays opaque.
     in-out property <float> glass: 1;
     // Frosted glass on: the blur shows through, so the surfaces get lighter.
@@ -331,7 +335,7 @@ component Dot inherits Rectangle {
     border-radius: 7px;
     background: live ? transparent : Theme.status-bg(status);
     if root.live: Rectangle {
-        property <float> t: mod(animation-tick() / 1600ms, 1);
+        property <float> t: mod(Theme.clock / 1600ms, 1);
         width: 8px + 8px * t;
         height: self.width;
         border-radius: self.width / 2;
@@ -455,12 +459,12 @@ component PlanBar inherits Rectangle {
     }
 }
 
-// A spinning arc (the step that is running). The arc is redrawn from the
-// animation clock: rotating a Path is not drawn by the software renderer.
+// A spinning arc (the step that is running). The arc is redrawn from
+// Theme.clock: rotating a Path is not drawn by the software renderer.
 component Spinner inherits Rectangle {
     in property <bool> spin: true;
     in property <length> thickness: 1.8px;
-    property <angle> a0: spin ? mod(animation-tick() / 1ms, 1000) / 1000 * 360deg : 0deg;
+    property <angle> a0: spin ? mod(Theme.clock / 1ms, 1000) / 1000 * 360deg : 0deg;
     property <angle> a1: a0 + 90deg;
     width: 16px;
     height: 16px;
