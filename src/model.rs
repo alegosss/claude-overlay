@@ -238,11 +238,18 @@ impl Plan {
 
 /// The Stop event's background tasks that are real work the session waits
 /// for. An "MCP task" is a standing watch (live updates for an artifact and
-/// the like) that can run for hours: the turn itself is over.
+/// the like) that can run for hours: the turn itself is over. Tasks that have
+/// already ended can still be listed until the session hears of them.
 fn background_work(p: &Value) -> Vec<Value> {
+    let ended = |t: &Value| {
+        matches!(
+            t["status"].as_str().unwrap_or("").to_ascii_lowercase().as_str(),
+            "completed" | "complete" | "done" | "finished" | "failed" | "error" | "killed" | "stopped" | "cancelled" | "canceled"
+        )
+    };
     p["background_tasks"]
         .as_array()
-        .map(|a| a.iter().filter(|t| t["type"].as_str() != Some("MCP task")).cloned().collect())
+        .map(|a| a.iter().filter(|t| t["type"].as_str() != Some("MCP task") && !ended(t)).cloned().collect())
         .unwrap_or_default()
 }
 
@@ -384,6 +391,8 @@ pub struct State {
     pub rc_ids: std::collections::HashSet<String>,
     /// Session titles as the app shows them (session id -> title).
     pub titles: std::collections::HashMap<String, String>,
+    /// Each running session's folder from Claude Code's own record (session id -> cwd).
+    pub cwds: std::collections::HashMap<String, String>,
 }
 
 impl State {
@@ -407,6 +416,7 @@ impl State {
             next_steps: std::collections::HashMap::new(),
             rc_ids: std::collections::HashSet::new(),
             titles: std::collections::HashMap::new(),
+            cwds: std::collections::HashMap::new(),
         }
     }
 
@@ -445,6 +455,8 @@ impl State {
     }
 
     fn upsert(&mut self, id: &str, cwd: &str, entry: &str) -> &mut Session {
+        // Claude Code's own record of the folder wins over the event's (see rc.rs).
+        let cwd = self.cwds.get(id).map(String::as_str).unwrap_or(cwd);
         if let Some(i) = self.sessions.iter().position(|s| s.id == id) {
             let s = &mut self.sessions[i];
             if !cwd.is_empty() && s.cwd.is_empty() {

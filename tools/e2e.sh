@@ -33,7 +33,9 @@ check "multi question" "$(cat "$TEMP/e3.json")" '"A?":"a1","B?":"b1, b3"'
 PR='{"session_id":"t2","hook_event_name":"PermissionRequest","cwd":"C:\\p\\school-escape","tool_name":"Bash","tool_input":{"command":"npm install -D vitest","description":"Instalira testni okvir"},"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm install:*"}],"behavior":"allow","destination":"localSettings"}]}'
 (echo "$PR" | CLAUDE_CODE_ENTRYPOINT=claude-desktop timeout 20 $H > "$TEMP/e4.json") & P=$!
 sleep 1; dev always; wait $P
-check "permission always" "$(cat "$TEMP/e4.json")" '"behavior":"allow","updatedPermissions":\[{"behavior":"allow","destination":"localSettings"'
+# Key order in the JSON is not fixed, so check the parts one by one.
+check "permission always" "$(cat "$TEMP/e4.json")" '"behavior":"allow","updatedPermissions":\['
+check "permission always rule" "$(cat "$TEMP/e4.json")" '"destination":"localSettings"'
 
 # 5. Permission: deny
 (echo "$PR" | timeout 20 $H > "$TEMP/e5.json") & P=$!

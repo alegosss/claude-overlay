@@ -44,6 +44,7 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
             let mut on: HashSet<String> = HashSet::new();
             let mut titles: HashMap<String, String> = HashMap::new();
             let mut own_titles: Vec<(String, String)> = Vec::new();
+            let mut cwds: HashMap<String, String> = HashMap::new();
             for f in files {
                 let Ok(m) = std::fs::metadata(&f).and_then(|m| m.modified()) else { continue };
                 if m < day_ago {
@@ -58,6 +59,7 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
                     }
                 };
                 on.extend(info.rc);
+                cwds.extend(info.cwd);
                 match info.title {
                     Some((id, t)) if info.own => own_titles.push((id, t)),
                     Some((id, t)) => {
@@ -70,9 +72,20 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
             titles.extend(own_titles);
             let changed = {
                 let mut st = state.lock().unwrap();
-                let changed = st.rc_ids != on || st.titles != titles;
+                let mut changed = st.rc_ids != on || st.titles != titles;
+                // The desktop app starts a session in a spare folder and then
+                // moves it; the hook events keep the first folder. Claude
+                // Code's record has the real one.
+                for s in st.sessions.iter_mut() {
+                    if let Some(c) = cwds.get(&s.id).filter(|c| **c != s.cwd) {
+                        s.cwd = c.clone();
+                        s.name = crate::model::project_name(c);
+                        changed = true;
+                    }
+                }
                 st.rc_ids = on;
                 st.titles = titles;
+                st.cwds = cwds;
                 changed
             };
             if changed {
@@ -105,6 +118,8 @@ struct Info {
     title: Option<(String, String)>,
     /// From Claude Code's own record (not the desktop app's).
     own: bool,
+    /// (session id, folder): Claude Code's record of where the session works.
+    cwd: Option<(String, String)>,
 }
 
 fn read(f: &Path) -> Info {
@@ -126,6 +141,7 @@ fn read(f: &Path) -> Info {
             },
             title: if live { title(id, "name") } else { None },
             own: true,
+            cwd: if live { title(id, "cwd") } else { None },
         };
     }
     if v["isArchived"].as_bool() == Some(true) {
@@ -139,5 +155,6 @@ fn read(f: &Path) -> Info {
         },
         title: title(v["cliSessionId"].as_str(), "title"),
         own: false,
+        cwd: None,
     }
 }
