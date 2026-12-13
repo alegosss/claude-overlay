@@ -41,18 +41,47 @@ It is light: Rust and Slint with software rendering, no browser and no Electron.
 
 ### Answer without switching windows
 
-<p align="center"><img src="screenshots/answer.png" alt="A question with options and a permission request in the overlay" width="760"></p>
-
-The overlay glows when Claude asks something. Pick an option, type your own answer, or allow, deny or always allow a command. If you'd rather answer in Claude, **Answer in Claude** hands it back; with no answer in time (2, 5 or 10 min) it goes back by itself.
+<table>
+  <tr>
+    <td width="420" valign="top"><img src="screenshots/question.gif" alt="A question arrives, the overlay glows, an option is picked and Claude carries on" width="400"></td>
+    <td>
+      The overlay glows when Claude asks something, and the question shows with its options. Pick one with a click or keys 1–4, or type your own answer under <b>Other</b>, and Claude carries on.<br><br>
+      Permission requests work the same way: <b>Allow</b>, <b>Deny</b> or <b>Always allow</b>, with the rule Claude Code suggests.<br><br>
+      So does the question a reply ends with: its choices become options, otherwise Yes / No.<br><br>
+      Rather answer in Claude? <b>Answer in Claude</b> hands it back, and with no answer in time (2, 5 or 10 min) it goes back by itself.
+    </td>
+  </tr>
+</table>
 
 ### Out of the way when you don't need it
 
-<p align="center"><img src="screenshots/collapsed.png" alt="The collapsed overlay: one session, or every active one" width="420"></p>
+<table>
+  <tr>
+    <td>
+      Collapsed, it shows the most important session or every active one, with the limit ring and task progress.<br><br>
+      <b>Double-click</b> to expand or collapse, <b>Ctrl+Alt+C</b> to show or hide, or click its icon in the notification area.<br><br>
+      It hides during full-screen games and video, and it can sit in any corner or anywhere you drag it.
+    </td>
+    <td width="420" valign="top"><img src="screenshots/collapse.gif" alt="Double-click collapses the overlay to one line per session, and expands it again" width="400"></td>
+  </tr>
+</table>
 
-Collapsed, it shows the most important session or every active one, with the limit ring and task progress. Double-click to expand or collapse, Ctrl+Alt+C to show or hide, and it hides during full-screen games and video. There's an icon in the notification area too.
+### Always up to date
+
+<table>
+  <tr>
+    <td width="420" valign="top"><img src="screenshots/updates.gif" alt="A new version shows as a bar; Update downloads and checks it, and What's new appears after the restart" width="400"></td>
+    <td>
+      Once a day the overlay checks for a new version. A dot on the gear and a bar under the header tell you when there is one.<br><br>
+      <b>Update</b> downloads it, checks its SHA-256 against the release, installs it in the background and restarts. No setup window, and your settings stay.<br><br>
+      After the restart, <b>What's new</b> shows what changed. Prefer it hands-off? Turn on automatic updates; they wait until no session is working.
+    </td>
+  </tr>
+</table>
 
 <details>
-<summary><b>Settings</b></summary>
+<summary><b>More pictures: questions and permissions, settings</b></summary>
+<p align="center"><img src="screenshots/answer.png" alt="A question with options and a permission request in the overlay" width="760"></p>
 <p align="center"><img src="screenshots/settings.png" alt="The overlay's settings" width="420"></p>
 </details>
 
