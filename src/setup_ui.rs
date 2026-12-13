@@ -168,10 +168,11 @@ pub fn run(start: Start) -> After {
 
     center(&w);
     w.show().expect("show setup");
-    // The native window exists now: round its corners.
+    // The native window exists once the event loop runs: round its corners then
+    // (as the overlay does; at 0 ms the window may not be there yet).
     {
         let weak = w.as_weak();
-        slint::Timer::single_shot(std::time::Duration::from_millis(0), move || {
+        slint::Timer::single_shot(std::time::Duration::from_millis(60), move || {
             if let Some(w) = weak.upgrade() {
                 round_corners(&w);
             }
@@ -253,8 +254,14 @@ fn round_corners(w: &SetupWindow) {
             && let RawWindowHandle::Win32(h) = h.as_raw()
         {
             use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
+            use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos};
+            let hwnd = h.hwnd.get() as _;
             let pref: i32 = DWMWCP_ROUND;
-            unsafe { DwmSetWindowAttribute(h.hwnd.get() as _, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &pref as *const i32 as *const _, 4) };
+            unsafe {
+                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &pref as *const i32 as *const _, 4);
+                // Without a frame change Windows keeps the square corners it drew first.
+                SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            }
         }
     });
 }
