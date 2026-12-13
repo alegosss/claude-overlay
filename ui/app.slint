@@ -539,17 +539,20 @@ component TaskIcon inherits Rectangle {
     in property <bool> spin;
     width: 16px;
     height: 16px;
+    // A filled circle a little smaller than the box, with a thin check (as the design).
     if root.state == 2: Rectangle {
+        width: parent.width * 0.84;
+        height: self.width;
         border-radius: self.width / 2;
         background: Theme.green;
         Path {
             width: 100%;
             height: 100%;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            commands: "M7.5 12.5l3 3 6-6.5";
+            viewbox-width: 20;
+            viewbox-height: 20;
+            commands: "M5.6 10.4l2.9 2.9 5.9-6.3";
             stroke: Theme.panel.with-alpha(1);
-            stroke-width: 2.4px;
+            stroke-width: 1.7px;
             stroke-line-cap: round;
             stroke-line-join: round;
             fill: transparent;
@@ -903,6 +906,11 @@ export component AppWindow inherits Window {
         y: 0;
         width: root.width;
         height: main.preferred-height;
+    // Double-click on empty space of the expanded overlay collapses it
+    // (rows, buttons and the header have their own touch areas on top).
+    if root.view == 1: TouchArea {
+        double-clicked => { root.collapse(); }
+    }
     main := VerticalLayout {
         alignment: start;
 
@@ -1113,6 +1121,7 @@ export component AppWindow inherits Window {
                 pointer-event(e) => {
                     if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.drag(); }
                 }
+                double-clicked => { if root.view == 1 { root.collapse(); } }
             }
             HorizontalLayout {
                 padding-left: 14px;
@@ -1536,13 +1545,33 @@ export component AppWindow inherits Window {
                             padding-top: 1px;
                             TaskIcon { state: t.state; spin: root.view == 5; }
                         }
-                        Text {
+                        if t.state != 2: Text {
                             text: t.text;
                             font-size: 12.5px;
                             font-weight: t.state == 1 ? 600 : 400;
                             color: t.state == 1 ? Theme.text : Theme.muted;
                             wrap: word-wrap;
                             horizontal-stretch: 1;
+                        }
+                        // Done: one line, struck through (Slint text has no strikethrough).
+                        if t.state == 2: Rectangle {
+                            horizontal-stretch: 1;
+                            height: done-text.preferred-height;
+                            done-text := Text {
+                                x: 0;
+                                width: parent.width;
+                                text: t.text;
+                                font-size: 12.5px;
+                                color: Theme.muted;
+                                overflow: elide;
+                            }
+                            Rectangle {
+                                x: 0;
+                                y: parent.height / 2 + 0.5px;
+                                width: min(parent.width, done-text.preferred-width);
+                                height: 1px;
+                                background: Theme.muted.with-alpha(0.55);
+                            }
                         }
                     }
                 }

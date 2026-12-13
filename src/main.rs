@@ -9,6 +9,7 @@ mod rc;
 mod server;
 mod setup;
 mod setup_ui;
+mod tray;
 mod win;
 
 use model::{PendingKind, State};
@@ -47,6 +48,7 @@ fn main() {
     wire_callbacks(&app, &state);
     server::start(state.clone(), app.as_weak());
     rc::start(state.clone(), app.as_weak());
+    tray::start(state.clone(), app.as_weak());
     {
         let weak = app.as_weak();
         let st = state.clone();
@@ -228,7 +230,7 @@ fn notify(app: &AppWindow, state: &Shared) {
 }
 
 /// The global shortcut: show / hide, or focus a waiting question.
-fn on_hotkey(app: &AppWindow, state: &Shared) {
+pub(crate) fn on_hotkey(app: &AppWindow, state: &Shared) {
     let (pending, hidden) = {
         let s = state.lock().unwrap();
         (s.open_pending().is_some(), s.user_hidden)
@@ -609,6 +611,7 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
     app.on_open_settings(act(app, state, |s| s.in_settings = true));
     app.on_close_settings(act(app, state, |s| s.in_settings = false));
     app.on_quit(|| {
+        tray::remove();
         let _ = slint::quit_event_loop();
     });
     // Its own process: the setup window may stop or replace this one.

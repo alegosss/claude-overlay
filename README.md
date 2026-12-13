@@ -6,7 +6,9 @@ It is light: Rust and Slint with software rendering, no browser and no Electron.
 
 The app is in English and Croatian (*hrvatski*); switch in Settings.
 
-![Collapsed](screenshots/smanjeno.png) ![Expanded](screenshots/prosireno.png)
+![Expanded](screenshots/expanded.png) ![Task list](screenshots/tasks.png) ![Question](screenshots/question.png)
+
+![Collapsed](screenshots/collapsed.png)
 
 > Not affiliated with or endorsed by Anthropic. "Claude" and "Claude Code" are Anthropic's names; this is an independent community tool that works with them.
 
@@ -57,7 +59,8 @@ Running a newer downloaded exe updates the install. Repair and uninstall are in 
 - Warnings at 80 % and 90 %.
 
 **Other**
-- Collapsed view with the most important session or every active one; double-click it to expand.
+- Collapsed view with the most important session or every active one. Double-click to expand or collapse.
+- An icon in the notification area: click to show or hide, right-click for Settings and Quit.
 - Notifications: the overlay's edge glows (plus a sound) when a session asks, finishes, or a limit passes a threshold.
 - Shortcut Ctrl+Alt+C (or Ctrl+Shift+Space) to show / hide; when a question waits, it focuses it.
 - Hides during full-screen games and video, starts with Windows, can be moved freely.
