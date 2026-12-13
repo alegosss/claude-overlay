@@ -1,10 +1,10 @@
 {
-  "version": "0.3.1",
+  "version": "0.3.2",
   "items": [
     {
       "icon": "news",
-      "en": ["New tabs stay out of the list", "The Claude desktop app starts a session as soon as you open a New tab. It now shows in the overlay only once you send something."],
-      "hr": ["Novi tabovi više nisu na popisu", "Claude desktop aplikacija pokrene sesiju čim otvoriš New tab. U overlayu se sada pojavi tek kad nešto pošalješ."]
+      "en": ["Finished sessions show as finished", "A session that ended its reply no longer stays \"Working\" because of something in the background that won't wake it."],
+      "hr": ["Gotove sesije su gotove", "Sesija koja je završila odgovor više ne ostaje \"Radi\" zbog nečega u pozadini što je neće probuditi."]
     }
   ]
 }

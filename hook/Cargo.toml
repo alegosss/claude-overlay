@@ -1,6 +1,6 @@
 [package]
 name = "claude-overlay-hook"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 description = "The small program Claude Code runs for each hook event; forwards it to the overlay"
 license = "GPL-3.0-only"
