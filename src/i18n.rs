@@ -89,6 +89,8 @@ pub fn tr(lang: u8) -> Tr {
         s30: s("30 s", "30 s"),
         min1: s("1 min", "1 min"),
         next_steps: s("I Claudeovi prijedlozi na kraju odgovora", "Claude's end-of-turn suggestions too"),
+        anim_fps: s("FPS animacija", "Animation FPS"),
+        anim_fps_hint: s("Mijenja FPS nekih animacija (vrtnja koraka koji je u tijeku). Manje troši manje procesora.", "Frame rate of some animations (the spinning step in progress). Lower uses less CPU."),
         next_hint: s("Pitanje s gumbima koje Claude postavi kad završi (desktop aplikacija)", "The question with buttons Claude asks when it finishes (desktop app)"),
         context: s("Claude je napisao", "Claude wrote"),
         answer_btn: s("Odgovori", "Answer"),

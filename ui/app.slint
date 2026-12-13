@@ -129,6 +129,8 @@ export struct Tr {
     min1: string,
     next-steps: string,
     next-hint: string,
+    anim-fps: string,
+    anim-fps-hint: string,
     context: string,
     answer-btn: string,
     hand-back: string,
@@ -136,10 +138,14 @@ export struct Tr {
 
 export global Theme {
     in-out property <bool> dark: true;
-    // Clock for the pulsing dots and spinners. Rust advances it about 15 times
-    // a second while one is on screen: animation-tick() would redraw at the
-    // full frame rate the whole time a session works.
+    // Clock for the pulsing dots. Rust advances it about 15 times a second
+    // while one is on screen: animation-tick() would redraw at the full frame
+    // rate the whole time a session works.
     in-out property <duration> clock;
+    // The spinner's frame rate (setting): 60 runs on animation-tick(), 30 and
+    // 15 on spin-clock, which Rust advances at that rate.
+    in-out property <int> spin-fps: 60;
+    in-out property <duration> spin-clock;
     // Background opacity (0.3 .. 1). Text stays opaque.
     in-out property <float> glass: 1;
     // Frosted glass on: the blur shows through, so the surfaces get lighter.
@@ -459,12 +465,13 @@ component PlanBar inherits Rectangle {
     }
 }
 
-// A spinning arc (the step that is running). The arc is redrawn from
-// Theme.clock: rotating a Path is not drawn by the software renderer.
+// A spinning arc (the step that is running). The arc is redrawn from the
+// clock: rotating a Path is not drawn by the software renderer.
 component Spinner inherits Rectangle {
     in property <bool> spin: true;
     in property <length> thickness: 1.8px;
-    property <angle> a0: spin ? mod(Theme.clock / 1ms, 1000) / 1000 * 360deg : 0deg;
+    property <duration> now: Theme.spin-fps >= 60 ? animation-tick() : Theme.spin-clock;
+    property <angle> a0: spin ? mod(now / 1ms, 1000) / 1000 * 360deg : 0deg;
     property <angle> a1: a0 + 90deg;
     width: 16px;
     height: 16px;
@@ -827,6 +834,7 @@ export component AppWindow inherits Window {
     in property <int> s-done-keep;
     in property <int> s-width;
     in property <int> s-zoom;
+    in property <int> s-anim-fps;
     in property <int> s-weekly;
     in property <int> s-auto-collapse;
     in property <int> s-filter;
@@ -1946,6 +1954,8 @@ export component AppWindow inherits Window {
                         }
                         Text { text: root.tr.opacity-hint; font-size: 10.5px; color: Theme.muted; wrap: word-wrap; }
                     }
+                    Sep {}
+                    ChoiceRow { text: root.tr.anim-fps; hint: root.tr.anim-fps-hint; items: ["60", "30", "15"]; current: root.s-anim-fps; selected(i) => { root.set-int("anim-fps", i); } }
                 }
 
                 Group {

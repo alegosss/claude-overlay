@@ -318,24 +318,26 @@ fn fill<T: Clone + PartialEq + 'static>(cur: ModelRc<T>, rows: Vec<T>, set: impl
 }
 
 thread_local! {
-    static CLOCK: slint::Timer = slint::Timer::default();
+    static DOT_CLOCK: slint::Timer = slint::Timer::default();
+    static SPIN_CLOCK: slint::Timer = slint::Timer::default();
 }
 
-/// Runs the clock for the pulsing dots and spinners (`Theme.clock`) while one
-/// is on screen, at about 15 frames a second instead of the full frame rate.
-fn animate(app: &AppWindow, on: bool) {
-    CLOCK.with(|t| {
-        if on && !t.running() {
+/// Runs an animation clock every `every` (None stops it), so the UI redraws at
+/// that rate and only while something moves. `tick` gets the milliseconds since
+/// the clock started.
+fn run_clock(timer: &'static std::thread::LocalKey<slint::Timer>, app: &AppWindow, every: Option<Duration>, tick: fn(&AppWindow, i64)) {
+    timer.with(|t| match every {
+        Some(d) if !t.running() || t.interval() != d => {
             let weak = app.as_weak();
             let start = std::time::Instant::now();
-            t.start(slint::TimerMode::Repeated, Duration::from_millis(66), move || {
+            t.start(slint::TimerMode::Repeated, d, move || {
                 if let Some(app) = weak.upgrade() {
-                    app.global::<Theme>().set_clock(start.elapsed().as_millis() as i64);
+                    tick(&app, start.elapsed().as_millis() as i64);
                 }
             });
-        } else if !on && t.running() {
-            t.stop();
         }
+        None if t.running() => t.stop(),
+        _ => {}
     });
 }
 
@@ -383,6 +385,8 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     app.set_s_auto_collapse(st.settings.auto_collapse as i32);
     app.set_s_filter(st.settings.filter as i32);
     app.set_s_next(st.settings.next_steps);
+    app.set_s_anim_fps(st.settings.anim_fps as i32);
+    app.global::<Theme>().set_spin_fps(st.settings.spin_fps());
     app.set_win_width(st.settings.width_px());
     // In a bottom corner the overlay grows upwards: the arrows follow.
     app.set_grows_up(if st.settings.free_move { st.settings.pos_bottom } else { st.settings.corner >= 2 });
@@ -570,12 +574,18 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     }
     app.set_view(view);
     let visible = st.visible();
-    // What moves: a working or waiting session's dot, the waiting dot above a
-    // question or permission, and the running step of an open task list (also
-    // of a session that stopped with an error).
+    // Pulsing dots: a working or waiting session's, and the one above a
+    // question or permission. About 15 frames a second.
+    let shown = visible && view != 4;
+    let pulse = matches!(view, 2 | 3) || st.sessions.iter().any(|s| s.status <= model::WAITING);
+    run_clock(&DOT_CLOCK, app, (shown && pulse).then_some(Duration::from_millis(66)), |a, ms| a.global::<Theme>().set_clock(ms));
+    // The spinner (running step of an open task list, or of the collapsed
+    // view's top session) at the chosen rate; at 60 it runs on animation-tick().
     let plan_spins = view == 5 && st.plan_open.as_ref().and_then(|id| st.session(id)).and_then(|s| s.plan.as_ref()).is_some_and(|p| p.current().is_some());
-    let moving = matches!(view, 2 | 3) || plan_spins || st.sessions.iter().any(|s| s.status <= model::WAITING);
-    animate(app, visible && view != 4 && moving);
+    let top_spins = view == 0 && !all && top_i.is_some_and(|i| st.sessions[i].status == model::RUNNING && st.sessions[i].plan.as_ref().is_some_and(|p| p.done() < p.total()));
+    let fps = st.settings.spin_fps();
+    let spin_every = (shown && (plan_spins || top_spins) && fps < 60).then(|| Duration::from_millis(1000 / fps as u64));
+    run_clock(&SPIN_CLOCK, app, spin_every, |a, ms| a.global::<Theme>().set_spin_clock(ms));
     let look = win::Look {
         blur: frost,
         dark: app.get_is_dark(),
@@ -715,6 +725,7 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
             "weekly" => st.weekly = v.clamp(0, 2) as u8,
             "auto-collapse" => st.auto_collapse = v.clamp(0, 3) as u8,
             "filter" => st.filter = v.clamp(0, 3) as u8,
+            "anim-fps" => st.anim_fps = v.clamp(0, 2) as u8,
             _ => return,
         }
         st.save();
