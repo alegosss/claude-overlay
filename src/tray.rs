@@ -15,6 +15,8 @@ const WM_TRAY: u32 = wm::WM_APP + 7;
 const ID_TOGGLE: usize = 1;
 const ID_SETTINGS: usize = 2;
 const ID_QUIT: usize = 3;
+/// Left click on the icon: like the shortcut (a waiting question gets focus).
+const ID_CLICK: usize = 4;
 
 static HWND_TRAY: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
@@ -90,7 +92,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     unsafe {
         if msg == WM_TRAY {
             match lp as u32 {
-                wm::WM_LBUTTONUP => act(ID_TOGGLE),
+                wm::WM_LBUTTONUP => act(ID_CLICK),
                 wm::WM_RBUTTONUP => menu(hwnd),
                 _ => {}
             }
@@ -141,7 +143,15 @@ fn act(id: usize) {
     let Some((state, weak)) = CTX.get() else { return };
     let st = state.clone();
     let _ = weak.upgrade_in_event_loop(move |app| match id {
-        ID_TOGGLE => crate::on_hotkey(&app, &st),
+        ID_CLICK => crate::on_hotkey(&app, &st),
+        // The menu says "Hide" / "Show": do exactly that.
+        ID_TOGGLE => {
+            {
+                let mut s = st.lock().unwrap();
+                s.user_hidden = !s.user_hidden;
+            }
+            crate::refresh(&app, &st);
+        }
         ID_SETTINGS => {
             {
                 let mut s = st.lock().unwrap();
