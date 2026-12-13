@@ -316,7 +316,6 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     // Any transparency brings the frosted-glass blur with it.
     let frost = st.settings.opacity_pct < 100;
     app.global::<Theme>().set_frost(frost);
-    app.set_s_blur(st.settings.blur);
     app.set_s_free(st.settings.free_move);
     app.set_s_notify_ask(st.settings.notify_ask);
     app.set_s_notify_done(st.settings.notify_done);
@@ -457,19 +456,6 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
         _ => app.set_sessions(ModelRc::new(VecModel::from(rows))),
     }
     st.shown = vis.iter().map(|&i| st.sessions[i].id.clone()).collect();
-
-    app.set_count_text(i18n::sessions_count(lang, st.sessions.len()).into());
-    let mut chips = Vec::new();
-    for status in [model::WAITING, model::RUNNING, model::ERROR] {
-        let n = st.sessions.iter().filter(|s| s.status == status).count();
-        if n > 0 {
-            chips.push(ChipData { text: i18n::chip(lang, status, n).into(), status });
-        }
-    }
-    if chips.is_empty() && !st.sessions.is_empty() {
-        chips.push(ChipData { text: i18n::chip(lang, model::DONE, st.sessions.len()).into(), status: model::DONE });
-    }
-    app.set_chips(ModelRc::new(VecModel::from(chips)));
 
     let open = st.open_count();
     let wait_min = st.settings.wait_secs().div_ceil(60);
@@ -719,10 +705,6 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
     }));
     app.on_set_opacity(act1(app, state, |s, i: i32| {
         s.settings.opacity_pct = i.clamp(30, 100) as u8;
-        s.settings.save();
-    }));
-    app.on_set_blur(act1(app, state, |s, b: bool| {
-        s.settings.blur = b;
         s.settings.save();
     }));
     {

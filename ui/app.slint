@@ -44,17 +44,9 @@ export struct OptRow {
     selected: bool,
 }
 
-export struct ChipData {
-    text: string,
-    status: int,
-}
-
 export struct Tr {
     title: string,
-    expand: string,
-    collapse: string,
     settings: string,
-    back: string,
     waiting-answer: string,
     needs-permission: string,
     other: string,
@@ -71,14 +63,9 @@ export struct Tr {
     theme-system: string,
     theme-dark: string,
     theme-light: string,
-    tl: string,
-    tr: string,
-    bl: string,
-    br: string,
     answer-here: string,
     wait: string,
     sound: string,
-    on: string,
     off: string,
     quit: string,
     no-sessions: string,
@@ -87,7 +74,6 @@ export struct Tr {
     min10: string,
     click-through: string,
     opacity: string,
-    blur: string,
     click-hint: string,
     opacity-hint: string,
     g-look: string,
@@ -116,7 +102,6 @@ export struct Tr {
     hide-off: string,
     hide-q: string,
     hide-all: string,
-    dismiss: string,
     compact-view: string,
     compact-top: string,
     compact-all: string,
@@ -771,8 +756,6 @@ export component AppWindow inherits Window {
     in property <string> updated;
 
     // Compact: the most important session, and how many more there are
-    in property <string> count-text;
-    in property <[ChipData]> chips;
     in property <bool> has-top;
     in property <SessionRow> top;
     in property <string> more-text;
@@ -824,7 +807,6 @@ export component AppWindow inherits Window {
     in property <bool> s-sound;
     in property <bool> s-click;
     in property <int> s-opacity;
-    in property <bool> s-blur;
     in property <bool> s-free;
     in property <bool> s-notify-ask;
     in property <bool> s-notify-done;
@@ -877,7 +859,6 @@ export component AppWindow inherits Window {
     callback set-sound(bool);
     callback set-click(bool);
     callback set-opacity(int);
-    callback set-blur(bool);
     callback quit();
     callback open-setup(); // setup window: repair or uninstall
     callback size-changed();

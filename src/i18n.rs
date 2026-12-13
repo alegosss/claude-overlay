@@ -7,10 +7,7 @@ pub fn tr(lang: u8) -> Tr {
     let s = |h: &str, e: &str| -> slint::SharedString { if hr { h.into() } else { e.into() } };
     Tr {
         title: s("Claude Sesije", "Claude Sessions"),
-        expand: s("Proširi", "Expand"),
-        collapse: s("Smanji", "Collapse"),
         settings: s("Postavke", "Settings"),
-        back: s("Natrag", "Back"),
         waiting_answer: s("Čeka tvoj odgovor", "Waiting for you"),
         needs_permission: s("Traži dopuštenje", "Needs permission"),
         other: s("Drugo", "Other"),
@@ -27,14 +24,9 @@ pub fn tr(lang: u8) -> Tr {
         theme_system: s("Sustav", "System"),
         theme_dark: s("Tamna", "Dark"),
         theme_light: s("Svijetla", "Light"),
-        tl: s("Gore lijevo", "Top left"),
-        tr: s("Gore desno", "Top right"),
-        bl: s("Dolje lijevo", "Bottom left"),
-        br: s("Dolje desno", "Bottom right"),
         answer_here: s("Odgovaranje na pitanja i dopuštenja iz overlaya", "Answer questions and permissions in the overlay"),
         wait: s("Koliko čekati prije vraćanja pitanja u Claude", "How long to wait before handing back to Claude"),
         sound: s("Zvuk kad Claude nešto pita", "Sound when Claude asks"),
-        on: s("Uključeno", "On"),
         off: s("Isključeno", "Off"),
         quit: s("Zatvori overlay", "Quit overlay"),
         setup: s("Postavljanje i uklanjanje", "Setup and uninstall"),
@@ -46,7 +38,6 @@ pub fn tr(lang: u8) -> Tr {
         click_hint: s("Drži Ctrl kad ipak želiš kliknuti", "Hold Ctrl when you do want to click"),
         opacity: s("Neprozirnost", "Opacity"),
         opacity_hint: s("Ispod 100 % pozadina iza se zamućuje", "Below 100 % what's behind is blurred"),
-        blur: s("Zamućenje pozadine", "Background blur"),
         g_look: s("Izgled", "Appearance"),
         g_place: s("Položaj", "Position"),
         g_questions: s("Pitanja i dopuštenja", "Questions and permissions"),
@@ -102,7 +93,6 @@ pub fn tr(lang: u8) -> Tr {
         context: s("Claude je napisao", "Claude wrote"),
         answer_btn: s("Odgovori", "Answer"),
         hand_back: s("Odgovori u Claudeu", "Answer in Claude"),
-        dismiss: s("Klikni za zatvaranje", "Click to dismiss"),
     }
 }
 
@@ -130,38 +120,6 @@ pub fn status_label(lang: u8, status: i32) -> &'static str {
         (_, 2) => "Done",
         _ => "Error",
     }
-}
-
-pub fn sessions_count(lang: u8, n: usize) -> String {
-    if lang == 0 {
-        // 1 sesija, 2-4 sesije, 5+ sesija (11-14 sesija)
-        let w = if n % 10 == 1 && n % 100 != 11 {
-            "sesija"
-        } else if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) {
-            "sesije"
-        } else {
-            "sesija"
-        };
-        format!("{n} {w}")
-    } else if n == 1 {
-        "1 session".into()
-    } else {
-        format!("{n} sessions")
-    }
-}
-
-pub fn chip(lang: u8, status: i32, n: usize) -> String {
-    let word = match (lang, status) {
-        (0, 0) => "radi",
-        (0, 1) => "čeka",
-        (0, 2) => "gotovo",
-        (0, _) => if n == 1 { "greška" } else { "greške" },
-        (_, 0) => "working",
-        (_, 1) => "waiting",
-        (_, 2) => "done",
-        _ => if n == 1 { "error" } else { "errors" },
-    };
-    format!("{n} {word}")
 }
 
 pub fn ago(lang: u8, secs: u64) -> String {
