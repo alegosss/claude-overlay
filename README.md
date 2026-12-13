@@ -25,7 +25,7 @@ It is light: Rust and Slint with software rendering, no browser and no Electron.
 
 <table>
   <tr>
-    <td width="420"><img src="screenshots/tasks.gif" alt="A task list: steps get checked off as Claude finishes them" width="400"></td>
+    <td width="360" valign="top"><img src="screenshots/tasks.gif" alt="A task list: steps get checked off as Claude finishes them" width="340"></td>
     <td>
       <b>See what every session is doing</b><br>
       Working, waiting, done or failed, with one line on what it is doing right now and how long it has been at it.<br><br>
