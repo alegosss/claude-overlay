@@ -348,11 +348,52 @@ thread_local! {
 
 pub fn refresh(app: &AppWindow, state: &Shared) {
     let mut st = state.lock().unwrap();
-    let lang = st.settings.lang;
     // The ~95 UI strings change only with the language.
-    if TR_LANG.replace(Some(lang)) != Some(lang) {
-        app.set_tr(i18n::tr(lang));
+    if TR_LANG.replace(Some(st.settings.lang)) != Some(st.settings.lang) {
+        app.set_tr(i18n::tr(st.settings.lang));
     }
+    show_settings(app, &st);
+    show_limits(app, &mut st);
+    let top_runs = show_sessions(app, &mut st);
+
+    // Which view?
+    let mut view = if st.settings.expanded { 1 } else { 0 };
+    if let Some(v) = show_pending(app, &st) {
+        view = v;
+    } else if st.settings.expanded && show_plan(app, &st) {
+        view = 5;
+    }
+    if st.in_settings {
+        view = 4;
+    }
+    app.set_view(view);
+    let visible = st.visible();
+    // Pulsing dots: a working or waiting session's, and the one above a
+    // question or permission. About 15 frames a second.
+    let shown = visible && view != 4;
+    let pulse = matches!(view, 2 | 3) || st.sessions.iter().any(|s| s.status <= model::WAITING);
+    run_clock(&DOT_CLOCK, app, (shown && pulse).then_some(Duration::from_millis(66)), |a, ms| a.global::<Theme>().set_clock(ms));
+    // The spinner (running step of an open task list, or of the collapsed
+    // view's top session) at the chosen rate; at 60 it runs on animation-tick().
+    let plan_spins = view == 5 && st.plan_open.as_ref().and_then(|id| st.session(id)).and_then(|s| s.plan.as_ref()).is_some_and(|p| p.current().is_some());
+    let fps = st.settings.spin_fps();
+    let spin_every = (shown && (plan_spins || (view == 0 && top_runs)) && fps < 60).then(|| Duration::from_millis(1000 / fps as u64));
+    run_clock(&SPIN_CLOCK, app, spin_every, |a, ms| a.global::<Theme>().set_spin_clock(ms));
+    let look = win::Look {
+        // Any transparency brings the frosted-glass blur with it.
+        blur: st.settings.opacity_pct < 100,
+        dark: app.get_is_dark(),
+        // Click-through only while nothing needs an answer and settings are closed.
+        click_through: st.settings.click_through && view <= 1 && !win::ctrl_held(),
+    };
+    drop(st);
+    win::apply_look(app, look);
+    win::set_visible(app, visible);
+}
+
+/// The settings page and the look that follows the settings.
+fn show_settings(app: &AppWindow, st: &State) {
+    let lang = st.settings.lang;
     app.set_theme_mode(st.settings.theme as i32);
     app.set_s_lang(lang as i32);
     app.set_s_corner(st.settings.corner as i32);
@@ -363,8 +404,7 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     app.set_s_opacity(st.settings.opacity_pct.clamp(30, 100) as i32);
     app.global::<Theme>().set_glass(st.settings.glass());
     // Any transparency brings the frosted-glass blur with it.
-    let frost = st.settings.opacity_pct < 100;
-    app.global::<Theme>().set_frost(frost);
+    app.global::<Theme>().set_frost(st.settings.opacity_pct < 100);
     app.set_s_free(st.settings.free_move);
     app.set_s_notify_ask(st.settings.notify_ask);
     app.set_s_notify_done(st.settings.notify_done);
@@ -392,7 +432,11 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     app.set_grows_up(if st.settings.free_move { st.settings.pos_bottom } else { st.settings.corner >= 2 });
     app.set_corner_label(i18n::corner_name(lang, st.settings.corner).into());
 
-    // Limits
+}
+
+/// The limit rings, the warning banner and when they were last updated.
+fn show_limits(app: &AppWindow, st: &mut State) {
+    let lang = st.settings.lang;
     let eta = if st.settings.limit_eta { st.eta_five() } else { None };
     app.set_ring5(ring(lang, st.limits.five, false, eta));
     app.set_ring7(ring(lang, st.limits.seven, true, None));
@@ -406,7 +450,13 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     app.set_alert_level(st.alert.map(|a| if a.pct >= 90.0 { 2 } else { 1 }).unwrap_or(0));
     let upd = st.limits.updated.map(|t| (model::now_unix() - t).max(0) as u64);
     app.set_updated(i18n::updated(lang, upd).into());
+}
 
+/// The session list, the collapsed view and the task list's header row.
+/// Returns whether the collapsed view's top session is working through a task
+/// list (its line then shows a spinner).
+fn show_sessions(app: &AppWindow, st: &mut State) -> bool {
+    let lang = st.settings.lang;
     // The list model keeps the sessions in the order they started, so a row
     // never changes which session it shows; each row's `slot` says where it
     // sits, and the UI slides it there. Pinned sessions come first; then, in
@@ -477,7 +527,9 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
         }
     };
     let rows: Vec<SessionRow> = vis.iter().map(|&i| make_row(i)).collect();
-    let plan_row = st.plan_open.as_ref().and_then(|id| st.sessions.iter().position(|s| s.id == *id)).map(make_row);
+    if let Some(r) = st.plan_open.as_ref().and_then(|id| st.sessions.iter().position(|s| s.id == *id)).map(make_row) {
+        app.set_plan_row(r);
+    }
     app.set_has_top(top_i.is_some());
     if let Some(t) = top_i {
         app.set_top(make_row(t));
@@ -496,105 +548,74 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     fill(app.get_active(), active, |m| app.set_active(m));
     fill(app.get_sessions(), rows, |m| app.set_sessions(m));
     st.shown = vis.iter().map(|&i| st.sessions[i].id.clone()).collect();
+    !all && top_i.is_some_and(|i| st.sessions[i].status == model::RUNNING && st.sessions[i].plan.as_ref().is_some_and(|p| p.done() < p.total()))
+}
 
-    let open = st.open_count();
-    let wait_min = st.settings.wait_secs().div_ceil(60);
-
-    // Which view?
-    let mut view = if st.settings.expanded { 1 } else { 0 };
-    if let Some(p) = st.open_pending() {
-        let sess = st.session(&p.session_id);
-        let sname: SharedString = sess.map(|s| s.name.clone()).unwrap_or_default().into();
-        let ssrc: SharedString = sess.map(|s| s.entry.clone()).unwrap_or_default().into();
-        app.set_queue_text(i18n::queue_text(lang, open - 1).into());
-        match &p.kind {
-            PendingKind::Questions { questions, idx, selected, other, other_sel } => {
-                let q = &questions[*idx];
-                view = 2;
-                app.set_q_session(sname);
-                app.set_q_src(ssrc);
-                app.set_q_header(i18n::question_header(lang, &q.header, *idx, questions.len()).into());
-                app.set_q_text(q.question.clone().into());
-                app.set_q_context(p.context.clone().into());
-                app.set_q_multi(q.multi);
-                app.set_q_last(*idx + 1 == questions.len());
-                let opts: Vec<OptRow> = q
-                    .options
-                    .iter()
-                    .zip(&selected[*idx])
-                    .map(|((l, d), s)| OptRow { label: l.clone().into(), desc: d.clone().into(), selected: *s })
-                    .collect();
-                fill(app.get_q_options(), opts, |m| app.set_q_options(m));
-                app.set_q_other_selected(other_sel[*idx]);
-                if app.get_q_other().as_str() != other[*idx] {
-                    app.set_q_other(other[*idx].clone().into());
-                }
-                app.set_q_hint(format!("{} · {}", i18n::question_hint(lang, q.options.len(), q.multi), i18n::handback_hint(lang, wait_min)).into());
-            }
-            PendingKind::Permission { tool, detail, desc, always } => {
-                view = 3;
-                app.set_p_session(sname);
-                app.set_p_src(ssrc);
-                app.set_p_tool(tool.to_uppercase().into());
-                app.set_p_detail(detail.clone().into());
-                app.set_p_desc(desc.clone().into());
-                app.set_p_has_always(always.is_some());
-                app.set_p_always_label(i18n::always_allow(lang, always.as_deref().unwrap_or("")).into());
-                app.set_p_hint(i18n::handback_hint(lang, wait_min).into());
-            }
-        }
-    } else {
+/// The question or permission request waiting for an answer, if any: fills
+/// its screen and returns its view (2 question, 3 permission).
+fn show_pending(app: &AppWindow, st: &State) -> Option<i32> {
+    let lang = st.settings.lang;
+    let Some(p) = st.open_pending() else {
         app.set_queue_text(SharedString::new());
-        // A session's task list, opened from the list.
-        let open_plan = st.plan_open.as_ref().and_then(|id| st.sessions.iter().position(|s| s.id == *id));
-        match open_plan.filter(|&i| st.sessions[i].plan.is_some()) {
-            Some(i) if st.settings.expanded => {
-                view = 5;
-                let s = &st.sessions[i];
-                let plan = s.plan.as_ref().unwrap();
-                if let Some(r) = plan_row.clone() {
-                    app.set_plan_row(r);
-                }
-                app.set_plan_intro(plan.intro.clone().into());
-                let items: Vec<PlanItem> = plan.visible().map(|(t, k)| PlanItem { text: t.clone().into(), state: *k }).collect();
-                fill(app.get_plan_items(), items, |m| app.set_plan_items(m));
-                let pinned = st.pinned.contains(&s.id);
-                app.set_pin_text(match (lang, pinned) {
-                    (0, false) => "Prikvači na vrh",
-                    (0, true) => "Otkvači",
-                    (_, false) => "Pin to top",
-                    (_, true) => "Unpin",
-                }.into());
+        return None;
+    };
+    let wait_min = st.settings.wait_secs().div_ceil(60);
+    let sess = st.session(&p.session_id);
+    let sname: SharedString = sess.map(|s| s.name.clone()).unwrap_or_default().into();
+    let ssrc: SharedString = sess.map(|s| s.entry.clone()).unwrap_or_default().into();
+    app.set_queue_text(i18n::queue_text(lang, st.open_count() - 1).into());
+    match &p.kind {
+        PendingKind::Questions { questions, idx, selected, other, other_sel } => {
+            let q = &questions[*idx];
+            app.set_q_session(sname);
+            app.set_q_src(ssrc);
+            app.set_q_header(i18n::question_header(lang, &q.header, *idx, questions.len()).into());
+            app.set_q_text(q.question.clone().into());
+            app.set_q_context(p.context.clone().into());
+            app.set_q_multi(q.multi);
+            app.set_q_last(*idx + 1 == questions.len());
+            let opts: Vec<OptRow> = q
+                .options
+                .iter()
+                .zip(&selected[*idx])
+                .map(|((l, d), s)| OptRow { label: l.clone().into(), desc: d.clone().into(), selected: *s })
+                .collect();
+            fill(app.get_q_options(), opts, |m| app.set_q_options(m));
+            app.set_q_other_selected(other_sel[*idx]);
+            if app.get_q_other().as_str() != other[*idx] {
+                app.set_q_other(other[*idx].clone().into());
             }
-            _ => {}
+            app.set_q_hint(format!("{} · {}", i18n::question_hint(lang, q.options.len(), q.multi), i18n::handback_hint(lang, wait_min)).into());
+            Some(2)
+        }
+        PendingKind::Permission { tool, detail, desc, always } => {
+            app.set_p_session(sname);
+            app.set_p_src(ssrc);
+            app.set_p_tool(tool.to_uppercase().into());
+            app.set_p_detail(detail.clone().into());
+            app.set_p_desc(desc.clone().into());
+            app.set_p_has_always(always.is_some());
+            app.set_p_always_label(i18n::always_allow(lang, always.as_deref().unwrap_or("")).into());
+            app.set_p_hint(i18n::handback_hint(lang, wait_min).into());
+            Some(3)
         }
     }
-    if st.in_settings {
-        view = 4;
-    }
-    app.set_view(view);
-    let visible = st.visible();
-    // Pulsing dots: a working or waiting session's, and the one above a
-    // question or permission. About 15 frames a second.
-    let shown = visible && view != 4;
-    let pulse = matches!(view, 2 | 3) || st.sessions.iter().any(|s| s.status <= model::WAITING);
-    run_clock(&DOT_CLOCK, app, (shown && pulse).then_some(Duration::from_millis(66)), |a, ms| a.global::<Theme>().set_clock(ms));
-    // The spinner (running step of an open task list, or of the collapsed
-    // view's top session) at the chosen rate; at 60 it runs on animation-tick().
-    let plan_spins = view == 5 && st.plan_open.as_ref().and_then(|id| st.session(id)).and_then(|s| s.plan.as_ref()).is_some_and(|p| p.current().is_some());
-    let top_spins = view == 0 && !all && top_i.is_some_and(|i| st.sessions[i].status == model::RUNNING && st.sessions[i].plan.as_ref().is_some_and(|p| p.done() < p.total()));
-    let fps = st.settings.spin_fps();
-    let spin_every = (shown && (plan_spins || top_spins) && fps < 60).then(|| Duration::from_millis(1000 / fps as u64));
-    run_clock(&SPIN_CLOCK, app, spin_every, |a, ms| a.global::<Theme>().set_spin_clock(ms));
-    let look = win::Look {
-        blur: frost,
-        dark: app.get_is_dark(),
-        // Click-through only while nothing needs an answer and settings are closed.
-        click_through: st.settings.click_through && view <= 1 && !win::ctrl_held(),
-    };
-    drop(st);
-    win::apply_look(app, look);
-    win::set_visible(app, visible);
+}
+
+/// The task list of the session clicked in the list. Returns false if there is none to show.
+fn show_plan(app: &AppWindow, st: &State) -> bool {
+    let Some(s) = st.plan_open.as_ref().and_then(|id| st.session(id)) else { return false };
+    let Some(plan) = s.plan.as_ref() else { return false };
+    app.set_plan_intro(plan.intro.clone().into());
+    let items: Vec<PlanItem> = plan.visible().map(|(t, k)| PlanItem { text: t.clone().into(), state: *k }).collect();
+    fill(app.get_plan_items(), items, |m| app.set_plan_items(m));
+    app.set_pin_text(match (st.settings.lang, st.pinned.contains(&s.id)) {
+        (0, false) => "Prikvači na vrh",
+        (0, true) => "Otkvači",
+        (_, false) => "Pin to top",
+        (_, true) => "Unpin",
+    }.into());
+    true
 }
 
 /// Wraps a state change as a UI callback: run it, then redraw.
