@@ -1,14 +1,60 @@
+<p align="center">
+  <img src="screenshots/hero.png" alt="Claude overlay: the session list, a task list and a question" width="900">
+</p>
+
+<p align="center">
+  <a href="https://github.com/alegosss/claude-overlay/releases/latest"><img src="https://img.shields.io/github/v/release/alegosss/claude-overlay?label=release&color=e8916f" alt="Latest release"></a>
+  <a href="https://github.com/alegosss/claude-overlay/releases"><img src="https://img.shields.io/github/downloads/alegosss/claude-overlay/total?color=5ad69c" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-86b8ff" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/Rust-Slint-a9a9b4" alt="Rust and Slint">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/alegosss/claude-overlay?color=a9a9b4" alt="License: GPL-3.0"></a>
+</p>
+
+<p align="center">
+  <b><a href="https://github.com/alegosss/claude-overlay/releases/latest">Download for Windows</a></b>
+  &nbsp;·&nbsp; <a href="#install">Install</a>
+  &nbsp;·&nbsp; <a href="#features">Features</a>
+  &nbsp;·&nbsp; <a href="#faq">FAQ</a>
+</p>
+
 # Claude overlay
 
-A small always-on-top window for Windows that shows every Claude Code session at a glance: the CLI, the VS Code extension and the Code tab in Claude Desktop. It answers Claude's questions, permission requests and end-of-turn suggestions, shows each session's task list, and shows your 5-hour and weekly limits.
+A small always-on-top window that shows every Claude Code session at a glance: the CLI, the VS Code extension and the Code tab in Claude Desktop. Answer Claude's questions and permission requests without switching windows, follow each session's task list, and keep an eye on your 5-hour and weekly limits.
 
-It is light: Rust and Slint with software rendering, no browser and no Electron. It uses about 20 MB of RAM (4–5 MB private) and practically 0 % CPU when idle.
+It is light: Rust and Slint with software rendering, no browser and no Electron. About 20 MB of RAM and practically 0 % CPU when nothing happens. English and Croatian.
 
-The app is in English and Croatian (*hrvatski*); switch in Settings.
+<table>
+  <tr>
+    <td width="420"><img src="screenshots/tasks.gif" alt="A task list: steps get checked off as Claude finishes them" width="400"></td>
+    <td>
+      <b>See what every session is doing</b><br>
+      Working, waiting, done or failed, with one line on what it is doing right now and how long it has been at it.<br><br>
+      <b>Follow the task list</b><br>
+      Steps tick off as Claude works through them; the progress shows on the session's row and in the collapsed view.<br><br>
+      <b>Answer from the overlay</b><br>
+      Questions, permission requests and the question a reply ends with, with keys 1–4 and Enter. Always with "Other".<br><br>
+      <b>Watch your limits</b><br>
+      5-hour and weekly rings, time to reset, and a warning before you run out.
+    </td>
+  </tr>
+</table>
 
-![Expanded](screenshots/expanded.png) ![Task list](screenshots/tasks.png) ![Question](screenshots/question.png)
+### Answer without switching windows
 
-![Collapsed](screenshots/collapsed.png)
+<p align="center"><img src="screenshots/answer.png" alt="A question with options and a permission request in the overlay" width="760"></p>
+
+The overlay glows when Claude asks something. Pick an option, type your own answer, or allow, deny or always allow a command. If you'd rather answer in Claude, **Answer in Claude** hands it back; with no answer in time (2, 5 or 10 min) it goes back by itself.
+
+### Out of the way when you don't need it
+
+<p align="center"><img src="screenshots/collapsed.png" alt="The collapsed overlay: one session, or every active one" width="420"></p>
+
+Collapsed, it shows the most important session or every active one, with the limit ring and task progress. Double-click to expand or collapse, Ctrl+Alt+C to show or hide, and it hides during full-screen games and video. There's an icon in the notification area too.
+
+<details>
+<summary><b>Settings</b></summary>
+<p align="center"><img src="screenshots/settings.png" alt="The overlay's settings" width="420"></p>
+</details>
 
 > Not affiliated with or endorsed by Anthropic. "Claude" and "Claude Code" are Anthropic's names; this is an independent community tool that works with them.
 

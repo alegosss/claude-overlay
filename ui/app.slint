@@ -237,6 +237,7 @@ export component AppWindow inherits Window {
     in property <string> alert-text;
     in property <int> alert-level; // 1 amber, 2 red
     in property <bool> glowing;
+    in property <string> version;
     in property <int> glow-pulses: 3;
     in property <int> glow-kind; // 1 asks, 2 done, 3 limit
 
@@ -1468,7 +1469,7 @@ export component AppWindow inherits Window {
                     clicked => { root.quit(); }
                 }
                 Text {
-                    text: "Claude overlay 0.2.0";
+                    text: "Claude overlay " + root.version;
                     font-size: 10px;
                     color: Theme.muted;
                     horizontal-alignment: center;

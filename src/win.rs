@@ -126,7 +126,7 @@ pub fn ctrl_held() -> bool {
 }
 
 /// Background blur (Windows 11 acrylic behind the translucent background),
-/// border colour and click-through. Only touches the window when something changed.
+/// no native border, and click-through. Only touches the window when something changed.
 pub fn apply_look(app: &AppWindow, look: Look) {
     use slint::winit_030::WinitWindowAccessor;
     use windows_sys::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DwmSetWindowAttribute};
@@ -135,7 +135,7 @@ pub fn apply_look(app: &AppWindow, look: Look) {
     }
     let Some(h) = hwnd(app.window()) else { return };
     APPLIED.with(|a| a.set(Some(look)));
-    set_border(app, look.dark);
+    no_border(app);
     app.window().with_winit_window(|w| {
         let _ = w.set_cursor_hittest(!look.click_through);
     });
@@ -163,11 +163,12 @@ pub fn apply_look(app: &AppWindow, look: Look) {
     }
 }
 
-/// Native 1px border in the theme's colour (follows the rounded corners).
-pub fn set_border(app: &AppWindow, dark: bool) {
+/// No native 1px border: it is opaque, so on a translucent overlay it showed
+/// as a lighter line around the edge and the rounded corners. The shadow
+/// still sets the overlay off from what is behind it.
+pub fn no_border(app: &AppWindow) {
     if let Some(h) = hwnd(app.window()) {
-        // COLORREF is 0x00BBGGRR
-        let color: u32 = if dark { 0x003e3636 } else { 0x00e7e1e1 };
+        let color: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
         unsafe {
             windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
                 h,

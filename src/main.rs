@@ -44,6 +44,7 @@ fn main() {
     state.lock().unwrap().autostart = win::autostart_on();
     let app = AppWindow::new().expect("window");
 
+    app.set_version(env!("CARGO_PKG_VERSION").into());
     app.set_flag_en(flag(include_bytes!("../ui/img/en.rgba")));
     app.set_flag_hr(flag(include_bytes!("../ui/img/hr.rgba")));
     wire_callbacks(&app, &state);
@@ -69,7 +70,7 @@ fn main() {
         slint::Timer::single_shot(Duration::from_millis(60), move || {
             if let Some(app) = weak.upgrade() {
                 win::style_window(&app);
-                win::set_border(&app, app.get_is_dark());
+                win::no_border(&app);
                 app.set_max_h(win::work_height(&app));
                 let s = st.lock().unwrap().settings.clone();
                 let free = if s.free_move { s.pos.map(|(x, y)| (x, y, s.pos_bottom)) } else { None };
