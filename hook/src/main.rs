@@ -68,11 +68,19 @@ fn entry() -> String {
     if entry.is_empty() { "cli".into() } else { entry }
 }
 
-fn statusline(payload: &Value) {
-    if let Some(s) = server() {
-        let body = json!({ "kind": "statusline", "entry": entry(), "payload": payload }).to_string();
-        let _ = http(&s, "POST", "/event", &body, Duration::from_millis(500));
+/// Sends an event to the overlay without waiting for an answer; nothing if it
+/// isn't running. An empty `kind` is a plain hook event.
+fn post(kind: &str, payload: &Value) {
+    let Some(s) = server() else { return };
+    let mut body = json!({ "entry": entry(), "payload": payload });
+    if !kind.is_empty() {
+        body["kind"] = json!(kind);
     }
+    let _ = http(&s, "POST", "/event", &body.to_string(), Duration::from_millis(500));
+}
+
+fn statusline(payload: &Value) {
+    post("statusline", payload);
     let rl = &payload["rate_limits"];
     let mut parts = Vec::new();
     if let Some(p) = rl["five_hour"]["used_percentage"].as_f64() {
@@ -104,28 +112,19 @@ fn main() {
         }
         // From the plugin's limits module: {"rate_limits": {...}}
         Some("limits") => {
-            if let Some(s) = server() {
-                let body = json!({ "kind": "statusline", "entry": entry(), "payload": payload }).to_string();
-                let _ = http(&s, "POST", "/event", &body, Duration::from_millis(500));
-            }
+            post("statusline", &payload);
             return;
         }
         // From the plugin module: it was loaded into a session (start or reload).
         Some("hello") => {
-            if let Some(s) = server() {
-                let mut p = payload.clone();
-                p["hook_event_name"] = json!("SessionStart");
-                let body = json!({ "entry": entry(), "payload": p }).to_string();
-                let _ = http(&s, "POST", "/event", &body, Duration::from_millis(500));
-            }
+            let mut p = payload;
+            p["hook_event_name"] = json!("SessionStart");
+            post("", &p);
             return;
         }
         // From the plugin module: a Remote Control message reached this session.
         Some("remote") => {
-            if let Some(s) = server() {
-                let body = json!({ "kind": "remote", "entry": entry(), "payload": payload }).to_string();
-                let _ = http(&s, "POST", "/event", &body, Duration::from_millis(500));
-            }
+            post("remote", &payload);
             return;
         }
         _ => {}
