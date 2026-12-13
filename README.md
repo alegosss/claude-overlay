@@ -43,7 +43,7 @@ It is light: Rust and Slint with software rendering, no browser and no Electron.
 
 <table>
   <tr>
-    <td width="420" valign="top"><img src="screenshots/question.gif" alt="A question arrives, the overlay glows, an option is picked and Claude carries on" width="400"></td>
+    <td width="380" valign="top"><img src="screenshots/question.gif" alt="A question arrives, the overlay glows, an option is picked and Claude carries on" width="360"></td>
     <td>
       The overlay glows when Claude asks something, and the question shows with its options. Pick one with a click or keys 1–4, or type your own answer under <b>Other</b>, and Claude carries on.<br><br>
       Permission requests work the same way: <b>Allow</b>, <b>Deny</b> or <b>Always allow</b>, with the rule Claude Code suggests.<br><br>
@@ -62,7 +62,7 @@ It is light: Rust and Slint with software rendering, no browser and no Electron.
       <b>Double-click</b> to expand or collapse, <b>Ctrl+Alt+C</b> to show or hide, or click its icon in the notification area.<br><br>
       It hides during full-screen games and video, and it can sit in any corner or anywhere you drag it.
     </td>
-    <td width="420" valign="top"><img src="screenshots/collapse.gif" alt="Double-click collapses the overlay to one line per session, and expands it again" width="400"></td>
+    <td width="380" valign="top"><img src="screenshots/collapse.gif" alt="Double-click collapses the overlay to one line per session, and expands it again" width="360"></td>
   </tr>
 </table>
 
@@ -70,7 +70,7 @@ It is light: Rust and Slint with software rendering, no browser and no Electron.
 
 <table>
   <tr>
-    <td width="420" valign="top"><img src="screenshots/updates.gif" alt="A new version shows as a bar; Update downloads and checks it, and What's new appears after the restart" width="400"></td>
+    <td width="380" valign="top"><img src="screenshots/updates.gif" alt="A new version shows as a bar; Update downloads and checks it, and What's new appears after the restart" width="360"></td>
     <td>
       Once a day the overlay checks for a new version. A dot on the gear and a bar under the header tell you when there is one.<br><br>
       <b>Update</b> downloads it, checks its SHA-256 against the release, installs it in the background and restarts. No setup window, and your settings stay.<br><br>
