@@ -1,0 +1,619 @@
+// Theme and the building blocks the overlay UI is made of.
+
+export struct RingData {
+    has: bool,
+    pct: string,
+    value: float,
+    level: int, // 0 ok, 1 warn, 2 high
+    label: string,
+    sub: string, // reset time, shown after a circular-arrow icon
+    eta: string, // "full in ~40 min" ("" = none)
+}
+
+export global Theme {
+    in-out property <bool> dark: true;
+    // Clock for the pulsing dots. Rust advances it about 15 times a second
+    // while one is on screen: animation-tick() would redraw at the full frame
+    // rate the whole time a session works.
+    in-out property <duration> clock;
+    // The spinner's frame rate (setting): 60 runs on animation-tick(), 30 and
+    // 15 on spin-clock, which Rust advances at that rate.
+    in-out property <int> spin-fps: 60;
+    in-out property <duration> spin-clock;
+    // Background opacity (0.3 .. 1). Text stays opaque.
+    in-out property <float> glass: 1;
+    // Frosted glass on: the blur shows through, so the surfaces get lighter.
+    in-out property <bool> frost: false;
+    // On glass the blur (with its own faint tint) is underneath, so the
+    // colour layer can be thinner without hurting legibility.
+    property <float> base: frost ? glass * 0.85 : glass;
+    // Window background: one even colour, no sheen.
+    out property <color> panel: (dark ? #1b1b1f : #f7f7f9).with-alpha(base);
+    out property <brush> panel-bg: panel;
+    // Cards and buttons: a light veil over the background, so they work on glass too.
+    out property <color> panel2: dark ? #ffffff0e : #0000000b;
+    out property <color> card-border: dark ? #ffffff12 : #00000010;
+    out property <color> border: dark ? #ffffff1f : #0000001a;
+    out property <color> text: dark ? #f2f2f4 : #18181b;
+    out property <color> muted: dark ? #a9a9b4 : #5a5a66;
+    out property <color> track: dark ? #ffffff1c : #00000014;
+    out property <color> accent: dark ? #e8916f : #b4532f;
+    out property <color> on-accent: dark ? #1d1d21 : #ffffff;
+    out property <color> amber: dark ? #f5b452 : #9a5300;
+    out property <color> amber-bg: dark ? #f5b45222 : #d68c1e1f;
+    out property <color> blue: dark ? #86b8ff : #1c5ccc;
+    out property <color> blue-bg: dark ? #86b8ff22 : #1c5ccc17;
+    out property <color> green: dark ? #5ad69c : #0d7445;
+    out property <color> green-bg: dark ? #5ad69c22 : #0d744517;
+    out property <color> red: dark ? #ff8f8f : #b02222;
+    out property <color> red-bg: dark ? #ff8f8f22 : #b0222214;
+    out property <color> hover: dark ? #ffffff10 : #0000000a;
+    out property <color> popup: dark ? #26262c : #ffffff;
+    out property <color> switch-off: dark ? #ffffff2a : #00000024;
+
+    public pure function status-color(s: int) -> color {
+        if s == 0 { return blue; }
+        if s == 1 { return amber; }
+        if s == 2 { return green; }
+        return red;
+    }
+    public pure function status-bg(s: int) -> color {
+        if s == 0 { return blue-bg; }
+        if s == 1 { return amber-bg; }
+        if s == 2 { return green-bg; }
+        return red-bg;
+    }
+    // Usage colour: calm green at 0 %, amber, orange, deep red at 100 %.
+    public pure function usage-color(p: float) -> color {
+        if p <= 45 { return mix2(dark ? #4fc788 : #23935a, dark ? #e9b949 : #b7860b, p / 45); }
+        if p <= 75 { return mix2(dark ? #e9b949 : #b7860b, dark ? #ec7a3c : #c8551c, (p - 45) / 30); }
+        return mix2(dark ? #ec7a3c : #c8551c, dark ? #d64545 : #a51d1d, (p - 75) / 25);
+    }
+    // t = 0 gives a, t = 1 gives b.
+    public pure function mix2(a: color, b: color, t: float) -> color {
+        return b.mix(a, max(0, min(1, t)));
+    }
+    public pure function level-color(l: int) -> color {
+        if l == 2 { return red; }
+        if l == 1 { return amber; }
+        return accent;
+    }
+}
+
+// Fades and slides its content in when it appears.
+export component FadeIn inherits Rectangle {
+    property <bool> shown: false;
+    opacity: shown ? 1 : 0;
+    animate opacity { duration: 220ms; easing: ease-out; }
+    init => { shown = true; }
+    @children
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> ghost;
+    in property <length> font-size: 13px;
+    in property <bool> bold: true;
+    callback clicked;
+    height: 36px;
+    border-radius: 9px;
+    background: primary ? (ta.pressed ? Theme.accent.darker(20%) : ta.has-hover ? Theme.accent.darker(8%) : Theme.accent) : (ghost ? (ta.has-hover ? Theme.hover : transparent) : (ta.has-hover ? Theme.border : Theme.panel2));
+    animate background { duration: 140ms; }
+    border-width: primary ? 0 : 1px;
+    border-color: Theme.border;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            color: root.primary ? Theme.on-accent : Theme.text;
+            font-size: root.font-size;
+            font-weight: root.bold ? 600 : 400;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component IconBtn inherits Rectangle {
+    in property <string> icon; // SVG path in a 24x24 box
+    callback clicked;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: ta.has-hover ? Theme.hover : transparent;
+    animate background { duration: 140ms; }
+    Path {
+        width: 14px;
+        height: 14px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: Theme.muted;
+        stroke-width: 1.9px;
+        fill: transparent;
+        stroke-line-cap: round;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Ring inherits Rectangle {
+    in property <RingData> data;
+    property <float> target: data.has ? max(0.3, min(99.9, data.value)) : 0;
+    property <float> v: 0;
+    animate v { duration: 700ms; easing: ease-out; }
+    init => { v = target; }
+    changed target => { v = target; }
+    property <angle> a: v / 100 * 360deg;
+    property <float> ex: 50 + 44 * sin(a);
+    property <float> ey: 50 - 44 * cos(a);
+    in property <length> size: 48px;
+    in property <length> font: 12px;
+    in property <bool> show-percent-sign: true;
+    width: size;
+    height: size;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 50 6 A 44 44 0 1 1 49.99 6";
+        stroke: Theme.track;
+        stroke-width: root.size * 0.095;
+        fill: transparent;
+    }
+    if root.data.has: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        commands: "M 50 6 A 44 44 0 " + (root.v > 50 ? "1" : "0") + " 1 " + root.ex + " " + root.ey;
+        stroke: Theme.usage-color(root.v);
+        stroke-width: root.size * 0.095;
+        stroke-line-cap: round;
+        fill: transparent;
+    }
+    Text {
+        text: root.data.has ? (root.show-percent-sign ? root.data.pct + "%" : root.data.pct) : "–";
+        font-size: root.font;
+        font-weight: 700;
+        color: root.data.has ? Theme.text : Theme.muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Tag inherits Rectangle {
+    in property <string> text;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: 5px;
+    height: 16px;
+    width: t.preferred-width + 10px;
+    t := Text {
+        text: root.text;
+        font-size: 10px;
+        color: Theme.muted;
+        vertical-alignment: center;
+    }
+}
+
+export component Dot inherits Rectangle {
+    in property <int> status;
+    in property <bool> live: status <= 1;
+    width: 14px;
+    height: 14px;
+    border-radius: 7px;
+    background: live ? transparent : Theme.status-bg(status);
+    if root.live: Rectangle {
+        property <float> t: mod(Theme.clock / 1600ms, 1);
+        width: 8px + 8px * t;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.status-color(root.status).with-alpha(0.45 * (1 - t));
+    }
+    Rectangle {
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.status-color(root.status);
+    }
+}
+
+export component Segmented inherits HorizontalLayout {
+    in property <[string]> items;
+    in property <[image]> icons; // optional, one per item
+    in property <int> current;
+    callback selected(int);
+    spacing: 4px;
+    for item[i] in root.items: Rectangle {
+        height: 30px;
+        horizontal-stretch: 1;
+        border-radius: 7px;
+        border-width: 1px;
+        border-color: i == root.current ? Theme.accent : Theme.border;
+        background: i == root.current ? Theme.panel2 : (sa.has-hover ? Theme.hover : transparent);
+        animate background, border-color { duration: 160ms; }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 7px;
+            padding-left: 6px;
+            padding-right: 6px;
+            if i < root.icons.length: Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 13px;
+                width: 20px;
+                border-radius: 2px;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.icons[i];
+                    image-fit: cover;
+                }
+            }
+            Text {
+                text: item;
+                font-size: 12px;
+                font-weight: i == root.current ? 600 : 400;
+                color: Theme.text;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+        sa := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.selected(i); }
+        }
+    }
+}
+
+export component SessionHeaderBar inherits Rectangle {
+    in property <string> session;
+    in property <string> src;
+    in property <string> state-text;
+    background: Theme.amber-bg;
+    height: 34px;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 8px;
+        alignment: stretch;
+        Dot {
+            status: 1;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.session;
+            font-weight: 600;
+            font-size: 12px;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 0;
+        }
+        Tag {
+            text: root.src;
+            y: (parent.height - self.height) / 2;
+        }
+        Text {
+            text: root.state-text;
+            font-size: 11px;
+            font-weight: 600;
+            color: Theme.amber;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+// Thin progress bar for a task list (done / total).
+export component PlanBar inherits Rectangle {
+    in property <int> done;
+    in property <int> total;
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.track;
+    Rectangle {
+        x: 0;
+        width: root.total > 0 ? parent.width * root.done / root.total : 0;
+        animate width { duration: 300ms; easing: ease-out; }
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+}
+
+// A spinning arc (the step that is running). The arc is redrawn from the
+// clock: rotating a Path is not drawn by the software renderer.
+export component Spinner inherits Rectangle {
+    in property <bool> spin: true;
+    in property <length> thickness: 1.8px;
+    property <duration> now: Theme.spin-fps >= 60 ? animation-tick() : Theme.spin-clock;
+    property <angle> a0: spin ? mod(now / 1ms, 1000) / 1000 * 360deg : 0deg;
+    property <angle> a1: a0 + 90deg;
+    width: 16px;
+    height: 16px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 12 3 A 9 9 0 1 1 11.99 3";
+        stroke: Theme.track;
+        stroke-width: root.thickness;
+        fill: transparent;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M " + (12 + 9 * sin(root.a0)) + " " + (12 - 9 * cos(root.a0)) + " A 9 9 0 0 1 " + (12 + 9 * sin(root.a1)) + " " + (12 - 9 * cos(root.a1));
+        stroke: Theme.accent;
+        stroke-width: root.thickness;
+        stroke-line-cap: round;
+        fill: transparent;
+    }
+}
+
+// Small ring for a task list's progress (done / total).
+export component MiniRing inherits Rectangle {
+    in property <int> done;
+    in property <int> total;
+    property <float> f: total > 0 ? min(1, done / total) : 0;
+    property <angle> a: f * 360deg;
+    width: 16px;
+    height: 16px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 12 3 A 9 9 0 1 1 11.99 3";
+        stroke: Theme.track;
+        stroke-width: 3.2px;
+        fill: transparent;
+    }
+    if root.f > 0: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.f >= 1 ? "M 12 3 A 9 9 0 1 1 11.99 3" : "M 12 3 A 9 9 0 " + (root.f > 0.5 ? "1" : "0") + " 1 " + (12 + 9 * sin(root.a)) + " " + (12 - 9 * cos(root.a));
+        stroke: Theme.accent;
+        stroke-width: 3.2px;
+        stroke-line-cap: round;
+        fill: transparent;
+    }
+}
+
+// The mark in front of a task: done (check), running (arc), waiting (dashed).
+export component TaskIcon inherits Rectangle {
+    in property <int> state;
+    in property <bool> spin;
+    width: 16px;
+    height: 16px;
+    // A filled circle a little smaller than the box, with a thin check (as the design).
+    if root.state == 2: Rectangle {
+        width: parent.width * 0.84;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.green;
+        Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 20;
+            viewbox-height: 20;
+            commands: "M5.6 10.4l2.9 2.9 5.9-6.3";
+            stroke: Theme.panel.with-alpha(1);
+            stroke-width: 1.7px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            fill: transparent;
+        }
+    }
+    if root.state == 1: Spinner { spin: root.spin; }
+    if root.state == 0: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M14.33 3.31A9 9 0 0 1 18.36 5.64 M20.69 9.67A9 9 0 0 1 20.69 14.33 M18.36 18.36A9 9 0 0 1 14.33 20.69 M9.67 20.69A9 9 0 0 1 5.64 18.36 M3.31 14.33A9 9 0 0 1 3.31 9.67 M5.64 5.64A9 9 0 0 1 9.67 3.31";
+        stroke: Theme.muted;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        fill: transparent;
+    }
+}
+
+// One limit card. A fixed element (not in a `for`), so new data animates
+// from the old value instead of the ring starting again at 0.
+export component RingCard inherits Rectangle {
+    in property <RingData> r;
+    in property <length> icon-dy: 0.25px;
+    horizontal-stretch: 1;
+    border-radius: 10px;
+    background: Theme.panel2;
+    border-width: 1px;
+    border-color: Theme.card-border;
+    min-height: 64px;
+    HorizontalLayout {
+        padding: 8px;
+        padding-right: 6px;
+        spacing: 8px;
+        Ring { data: r; size: 46px; }
+        VerticalLayout {
+            alignment: center;
+            Text { text: r.label; font-weight: 600; font-size: 12px; color: Theme.text; overflow: elide; }
+            HorizontalLayout {
+                spacing: 5px;
+                alignment: start;
+                height: 15px;
+                if r.has: Path {
+                    // centred on the digits, which sit a little below the line's middle
+                    y: (parent.height - self.height) / 2 + root.icon-dy;
+                    width: 12px;
+                    height: 12px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    // circular arrow (reset), its head set a little apart from the arc
+                    commands: "M20.5 12a8.5 8.5 0 1 1-2.5-6 M21.5 2.5v5h-5";
+                    stroke: Theme.muted;
+                    stroke-width: 1.7px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                    fill: transparent;
+}
+                Text { text: r.sub; font-size: 11px; color: Theme.muted; overflow: elide; vertical-alignment: center; }
+            }
+            if r.eta != "": Text { text: r.eta; font-size: 10.5px; font-weight: 600; color: Theme.red; overflow: elide; }
+        }
+    }
+}
+
+export component PhoneIcon inherits Path {
+    width: 10px;
+    height: 10px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z M11 18h2";
+    stroke: Theme.accent;
+    stroke-width: 2px;
+    fill: transparent;
+    stroke-line-cap: round;
+}
+
+// Pulses three times around the window's edge (a notification).
+export component Glow inherits Rectangle {
+    in property <color> tint;
+    property <float> k: 0;
+    init => { k = 3; }
+    animate k { duration: 1800ms; easing: linear; }
+    property <float> a: 0.5 - 0.5 * cos(k * 360deg);
+    border-radius: 8px;
+    border-width: 2px;
+    border-color: tint.with-alpha(a);
+    background: tint.with-alpha(a * 0.08);
+}
+
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    callback toggled(bool);
+    width: 34px;
+    height: 20px;
+    border-radius: 10px;
+    background: on ? Theme.accent : (ta.has-hover ? Theme.switch-off.darker(10%) : Theme.switch-off);
+    animate background { duration: 160ms; }
+    Rectangle {
+        x: root.on ? root.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        background: #ffffff;
+        animate x { duration: 160ms; easing: ease-out; }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.on); }
+    }
+}
+
+export component Sep inherits HorizontalLayout {
+    padding-left: 12px;
+    Rectangle { height: 1px; background: Theme.card-border; }
+}
+
+// A setting with a switch on the right.
+export component ToggleRow inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> on;
+    callback toggled(bool);
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+    spacing: 10px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 2px;
+        horizontal-stretch: 1;
+        Text { text: root.text; font-size: 12px; color: Theme.text; wrap: word-wrap; }
+        if root.hint != "": Text { text: root.hint; font-size: 10.5px; color: Theme.muted; wrap: word-wrap; }
+    }
+    VerticalLayout {
+        alignment: center;
+        Switch { on: root.on; toggled(v) => { root.toggled(v); } }
+    }
+}
+
+// A setting with a few choices under its label.
+export component ChoiceRow inherits VerticalLayout {
+    in property <string> text;
+    in property <string> hint;
+    in property <[string]> items;
+    in property <[image]> icons;
+    in property <int> current;
+    callback selected(int);
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 9px;
+    padding-bottom: 10px;
+    spacing: 7px;
+    Text { text: root.text; font-size: 12px; color: Theme.text; wrap: word-wrap; }
+    Segmented { items: root.items; icons: root.icons; current: root.current; selected(i) => { root.selected(i); } }
+    if root.hint != "": Text { text: root.hint; font-size: 10.5px; color: Theme.muted; wrap: word-wrap; }
+}
+
+// A titled card of settings, with an icon.
+export component Group inherits VerticalLayout {
+    in property <string> title;
+    in property <string> icon; // SVG path in a 24x24 box
+    spacing: 6px;
+    HorizontalLayout {
+        padding-left: 4px;
+        spacing: 7px;
+        VerticalLayout {
+            alignment: center;
+            Path {
+                width: 14px;
+                height: 14px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: root.icon;
+                stroke: Theme.accent;
+                stroke-width: 2px;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+                fill: transparent;
+            }
+        }
+        Text { text: root.title; font-size: 11.5px; font-weight: 700; color: Theme.muted; vertical-alignment: center; }
+    }
+    Rectangle {
+        border-radius: 10px;
+        background: Theme.panel2;
+        border-width: 1px;
+        border-color: Theme.card-border;
+        VerticalLayout {
+            @children
+        }
+    }
+}
