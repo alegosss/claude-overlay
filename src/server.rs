@@ -51,24 +51,24 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
                     let _ = writeln!(f, "{} {} {} {} {}", url, v["entry"], p["hook_event_name"], p["tool_name"], p["session_id"]);
                 }
             }
-            let (status, out, changed, beep) = route(&state, &method, &url, &body);
+            let (status, out, changed) = route(&state, &method, &url, &body);
             let mut resp = Response::from_string(out).with_status_code(status);
             if let Ok(h) = Header::from_bytes("Content-Type", "application/json") {
                 resp = resp.with_header(h);
             }
             let _ = req.respond(resp);
             if changed {
-                schedule_refresh(weak.clone(), state.clone(), beep);
+                schedule_refresh(weak.clone(), state.clone());
             }
         }
     });
 }
 
-/// Returns (status, body, state changed, play sound).
-fn route(state: &Shared, method: &Method, url: &str, body: &str) -> (u16, String, bool, bool) {
+/// Returns (status, body, state changed).
+fn route(state: &Shared, method: &Method, url: &str, body: &str) -> (u16, String, bool) {
     let parse = || serde_json::from_str::<Value>(body).unwrap_or(Value::Null);
     match (method, url) {
-        (Method::Get, "/health") => (200, "{\"ok\":true}".into(), false, false),
+        (Method::Get, "/health") => (200, "{\"ok\":true}".into(), false),
         (Method::Post, "/event") => {
             let v = parse();
             let mut st = state.lock().unwrap();
@@ -79,7 +79,7 @@ fn route(state: &Shared, method: &Method, url: &str, body: &str) -> (u16, String
             } else {
                 st.apply_event(v["entry"].as_str().unwrap_or(""), &v["payload"], false);
             }
-            (200, "{}".into(), true, false)
+            (200, "{}".into(), true)
         }
         (Method::Post, "/ask") => {
             let v = parse();
@@ -87,23 +87,23 @@ fn route(state: &Shared, method: &Method, url: &str, body: &str) -> (u16, String
             let wants = st.settings.answer;
             let wait = st.settings.wait_secs();
             match st.apply_event(v["entry"].as_str().unwrap_or(""), &v["payload"], wants) {
-                Some(id) => (200, json!({ "id": id, "wait": wait }).to_string(), true, true),
-                None => (200, "{\"skip\":true}".into(), true, false),
+                Some(id) => (200, json!({ "id": id, "wait": wait }).to_string(), true),
+                None => (200, "{\"skip\":true}".into(), true),
             }
         }
         (Method::Get, u) if u.starts_with("/answer/") => {
             let id: u64 = u["/answer/".len()..].parse().unwrap_or(0);
             let mut st = state.lock().unwrap();
             match st.poll(id) {
-                Ok(Some(a)) => (200, a.to_string(), false, false),
-                Ok(None) => (202, "{}".into(), false, false),
-                Err(()) => (404, "{}".into(), false, false),
+                Ok(Some(a)) => (200, a.to_string(), false),
+                Ok(None) => (202, "{}".into(), false),
+                Err(()) => (404, "{}".into(), false),
             }
         }
         (Method::Post, u) if u.starts_with("/cancel/") => {
             let id: u64 = u["/cancel/".len()..].parse().unwrap_or(0);
             state.lock().unwrap().cancel(id);
-            (200, "{}".into(), true, false)
+            (200, "{}".into(), true)
         }
         // Test hooks for clicking the UI from scripts; debug builds only.
         #[cfg(debug_assertions)]
@@ -127,7 +127,7 @@ fn route(state: &Shared, method: &Method, url: &str, body: &str) -> (u16, String
                 "autostart" => {
                     crate::win::set_autostart(arg == "1");
                     st.autostart = crate::win::autostart_on();
-                    return (200, json!({ "on": st.autostart }).to_string(), true, false);
+                    return (200, json!({ "on": st.autostart }).to_string(), true);
                 }
                 "park" => {
                     st.park();
@@ -157,10 +157,10 @@ fn route(state: &Shared, method: &Method, url: &str, body: &str) -> (u16, String
                     }
                     st.in_settings = arg == "open";
                 }
-                _ => return (404, "{}".into(), false, false),
+                _ => return (404, "{}".into(), false),
             }
-            (200, "{}".into(), true, false)
+            (200, "{}".into(), true)
         }
-        _ => (404, "{}".into(), false, false),
+        _ => (404, "{}".into(), false),
     }
 }

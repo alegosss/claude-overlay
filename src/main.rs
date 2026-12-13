@@ -191,7 +191,7 @@ fn flag(raw: &[u8]) -> slint::Image {
 }
 
 /// Called from the server thread after the state changed.
-pub fn schedule_refresh(weak: slint::Weak<AppWindow>, state: Shared, _beep: bool) {
+pub fn schedule_refresh(weak: slint::Weak<AppWindow>, state: Shared) {
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(app) = weak.upgrade() {
             notify(&app, &state);

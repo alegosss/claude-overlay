@@ -90,7 +90,7 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
                 changed
             };
             if changed {
-                schedule_refresh(weak.clone(), state.clone(), false);
+                schedule_refresh(weak.clone(), state.clone());
             }
             std::thread::sleep(Duration::from_secs(4));
         }

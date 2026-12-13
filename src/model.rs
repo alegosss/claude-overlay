@@ -1039,16 +1039,12 @@ fn first_line(s: &str, max: usize) -> String {
     short(&line.replace("**", "").replace('`', ""), max)
 }
 
-fn file_name(path: &str) -> String {
-    project_name(path)
-}
-
 fn tool_activity(tool: &str, input: &Value) -> Activity {
     let st = |k: &str| input[k].as_str().unwrap_or("").to_string();
     let (arg, desc) = match tool {
         "Bash" | "PowerShell" => (short(&st("command"), 70), short(&st("description"), 90)),
-        "Edit" | "MultiEdit" | "Write" | "Read" => (file_name(&st("file_path")), String::new()),
-        "NotebookEdit" => (file_name(&st("notebook_path")), String::new()),
+        "Edit" | "MultiEdit" | "Write" | "Read" => (project_name(&st("file_path")), String::new()),
+        "NotebookEdit" => (project_name(&st("notebook_path")), String::new()),
         "Grep" | "Glob" => (short(&st("pattern"), 50), String::new()),
         "WebFetch" => (short(&st("url"), 60), String::new()),
         "WebSearch" => (short(&st("query"), 60), String::new()),

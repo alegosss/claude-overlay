@@ -165,7 +165,7 @@ pub fn run_install(step: Step, o: &Options, cli: Option<&Path>) -> Outcome {
         }
         Step::StatusLine => set_status_line(true),
         Step::Autostart => {
-            set_run_entry(o.autostart.then(installed_exe).as_deref());
+            crate::win::set_autostart_exe(o.autostart.then(installed_exe).as_deref());
             Ok(String::new())
         }
         Step::StartMenu => shortcut("startmenu", o.start_menu),
@@ -184,7 +184,7 @@ pub fn run_uninstall(step: Step, cli: Option<&Path>) -> Outcome {
         }
         Step::StatusLine => set_status_line(false),
         Step::Autostart => {
-            set_run_entry(None);
+            crate::win::set_autostart_exe(None);
             Ok(String::new())
         }
         Step::StartMenu | Step::Desktop => {
@@ -369,11 +369,6 @@ fn reg_delete_tree(key: &str) {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteTreeW};
     let k = wide(key);
     unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, k.as_ptr()) };
-}
-
-/// The Run entry the overlay's own "Start with Windows" setting uses.
-fn set_run_entry(exe: Option<&Path>) {
-    crate::win::set_autostart_exe(exe);
 }
 
 /// Listed in Windows Settings > Apps, with Uninstall pointing back at us.
