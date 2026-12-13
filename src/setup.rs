@@ -80,7 +80,8 @@ pub fn find_claude() -> Option<(PathBuf, String)> {
         for name in ["claude.exe", "claude.cmd"] {
             let p = d.join(name);
             if p.is_file() {
-                let out = Command::new(&p).arg("--version").creation_flags(CREATE_NO_WINDOW).output().ok()?;
+                // One that won't run (a broken shim): try the next.
+                let Ok(out) = Command::new(&p).arg("--version").creation_flags(CREATE_NO_WINDOW).output() else { continue };
                 let v = String::from_utf8_lossy(&out.stdout).split_whitespace().next().unwrap_or("").to_string();
                 return Some((p, v));
             }
