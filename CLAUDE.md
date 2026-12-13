@@ -22,14 +22,16 @@ It is meant to be light: about 20 MB of RAM and 0 % CPU when nothing happens. Ke
 | Path | What it holds |
 |---|---|
 | `src/main.rs` | Window wiring, `refresh()` and its `show_*` parts |
-| `src/model.rs` | State, hook events, task lists, settings |
+| `src/model.rs` | State, hook events, task lists |
+| `src/settings.rs` | Saved settings and last known limits, the data folder |
 | `src/server.rs` | Local HTTP server; `/dev/` test endpoints in debug builds |
 | `src/rc.rs` | Remote Control and session titles (polling thread) |
 | `src/tray.rs` | Notification area icon and menu |
 | `src/win.rs` | Win32 calls (shared by the overlay, tray and setup) |
 | `src/setup.rs`, `src/setup_ui.rs`, `ui/setup.slint` | The installer |
 | `src/i18n.rs` | Croatian and English text |
-| `ui/app.slint` | The overlay UI |
+| `ui/app.slint` | The overlay window: its properties, callbacks and screens |
+| `ui/widgets.slint` | Theme and the shared UI components (buttons, rings, dots, settings rows) |
 | `hook/` | The hook program, built and embedded by `build.rs` |
 | `plugin/` | The Claude Code plugin files |
 | `tools/` | Test and demo scripts |
