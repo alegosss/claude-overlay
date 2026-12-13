@@ -1,20 +1,10 @@
 {
-  "version": "0.3.0",
+  "version": "0.3.1",
   "items": [
     {
-      "icon": "update",
-      "en": ["Updates from inside the overlay", "Settings › Updates checks for a new version once a day and installs it in the background, without the setup window."],
-      "hr": ["Ažuriranja iz samog overlaya", "Postavke › Ažuriranja jednom dnevno provjeravaju novu verziju i instaliraju je u pozadini, bez prozora za instalaciju."]
-    },
-    {
-      "icon": "auto",
-      "en": ["Automatic updates, if you want them", "Off by default. When on, a new version is installed while no session is working or waiting for you."],
-      "hr": ["Automatska ažuriranja, ako ih želiš", "Isključena po defaultu. Kad su uključena, nova verzija se instalira dok nijedna sesija ne radi niti čeka tebe."]
-    },
-    {
       "icon": "news",
-      "en": ["What's new", "This screen, once after each update. Open it again from Settings › Updates."],
-      "hr": ["Što je novo", "Ovaj ekran, jednom nakon svakog ažuriranja. Ponovno ga otvoriš u Postavke › Ažuriranja."]
+      "en": ["New tabs stay out of the list", "The Claude desktop app starts a session as soon as you open a New tab. It now shows in the overlay only once you send something."],
+      "hr": ["Novi tabovi više nisu na popisu", "Claude desktop aplikacija pokrene sesiju čim otvoriš New tab. U overlayu se sada pojavi tek kad nešto pošalješ."]
     }
   ]
 }
