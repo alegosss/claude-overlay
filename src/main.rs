@@ -629,7 +629,7 @@ fn show_sessions(app: &AppWindow, st: &mut State) -> bool {
         _ => "",
     };
     let vis: Vec<usize> = (0..st.sessions.len())
-        .filter(|&i| want.is_empty() || st.sessions[i].entry == want)
+        .filter(|&i| !st.sessions[i].prewarm && (want.is_empty() || st.sessions[i].entry == want))
         .collect();
     let by_state = st.settings.order == 1;
     let mut sorted = vis.clone();

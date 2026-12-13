@@ -67,6 +67,11 @@ pub struct Session {
     pub last_msg: String,
     /// The task list the session keeps for the current turn, if any.
     pub plan: Option<Plan>,
+    /// Started ahead by the desktop app for its "New" tab: hidden until
+    /// something happens in it (usually the first prompt).
+    pub prewarm: bool,
+    /// Something other than a start happened in it.
+    pub used: bool,
 }
 
 pub const TASK_PENDING: i32 = 0;
@@ -364,6 +369,8 @@ impl State {
             busy_since: None,
             last_msg: String::new(),
             plan: None,
+            prewarm: false,
+            used: false,
         });
         self.sessions.last_mut().unwrap()
     }
@@ -513,6 +520,17 @@ impl State {
         let last_reply = p["last_assistant_message"].as_str().map(|m| clean_reply(m, 700));
         let lang = self.settings.lang;
         let s = self.upsert(sid, cwd, entry);
+        // The desktop app starts a session as soon as its "New" tab opens,
+        // before anything is typed: keep it out of the list until it's used.
+        // (The plugin's own "hello" start has no source and changes nothing.)
+        if event == "SessionStart" {
+            if !s.used && p["source"].as_str() == Some("startup") && s.entry == "Desktop" {
+                s.prewarm = true;
+            }
+        } else {
+            s.used = true;
+            s.prewarm = false;
+        }
         let prev = s.status;
         if let Some(m) = last_reply.clone().filter(|m| !m.is_empty()) {
             s.last_msg = m;
