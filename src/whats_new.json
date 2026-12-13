@@ -1,6 +1,11 @@
 {
-  "version": "0.3.2",
+  "version": "0.3.3",
   "items": [
+    {
+      "icon": "update",
+      "en": ["Updates at the bottom of Settings", "Settings › Updates is now the last group, below System."],
+      "hr": ["Ažuriranja na dnu postavki", "Postavke › Ažuriranja su sada zadnja grupa, ispod Sustava."]
+    },
     {
       "icon": "news",
       "en": ["Finished sessions show as finished", "A session that ended its reply no longer stays \"Working\" because of something in the background that won't wake it."],
