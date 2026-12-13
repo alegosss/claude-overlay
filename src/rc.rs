@@ -46,13 +46,17 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
             let mut titles: HashMap<String, String> = HashMap::new();
             let mut own_titles: Vec<(String, String)> = Vec::new();
             let mut cwds: HashMap<String, String> = HashMap::new();
+            // Forget files that are gone.
+            cache.retain(|f, _| files.contains(f));
             for f in files {
                 let Ok(m) = std::fs::metadata(&f).and_then(|m| m.modified()) else { continue };
                 if m < day_ago {
                     continue; // old sessions are not running
                 }
+                // A record of a running process is read again once it ends:
+                // a killed session leaves its file as it was.
                 let info = match cache.get(&f) {
-                    Some((t, info)) if *t == m => info.clone(),
+                    Some((t, info)) if *t == m && info.pid.is_none_or(alive) => info.clone(),
                     _ => {
                         let info = read(&f);
                         cache.insert(f.clone(), (m, info.clone()));
@@ -121,6 +125,8 @@ struct Info {
     own: bool,
     /// (session id, folder): Claude Code's record of where the session works.
     cwd: Option<(String, String)>,
+    /// The process of Claude Code's own record, while it was running.
+    pid: Option<u64>,
 }
 
 fn read(f: &Path) -> Info {
@@ -143,6 +149,7 @@ fn read(f: &Path) -> Info {
             title: if live { title(id, "name") } else { None },
             own: true,
             cwd: if live { title(id, "cwd") } else { None },
+            pid: live.then_some(pid),
         };
     }
     if v["isArchived"].as_bool() == Some(true) {
@@ -157,5 +164,6 @@ fn read(f: &Path) -> Info {
         title: title(v["cliSessionId"].as_str(), "title"),
         own: false,
         cwd: None,
+        pid: None,
     }
 }
