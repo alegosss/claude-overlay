@@ -19,6 +19,15 @@ pub fn data_dir() -> std::path::PathBuf {
     p
 }
 
+/// Writes a file whole or not at all: if the process dies mid-write, the old
+/// file stays (a cut-off one would load as defaults and lose the settings).
+fn write_whole(path: &std::path::Path, text: String) {
+    let tmp = path.with_extension("json.tmp");
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Settings {
@@ -78,7 +87,7 @@ impl Settings {
     }
     pub fn save(&self) {
         if let Ok(t) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(data_dir().join("settings.json"), t);
+            write_whole(&data_dir().join("settings.json"), t);
         }
     }
     pub fn glass(&self) -> f32 {
@@ -157,7 +166,7 @@ impl Limits {
     }
     fn save(&self) {
         if let Ok(t) = serde_json::to_string(self) {
-            let _ = std::fs::write(data_dir().join("limits.json"), t);
+            write_whole(&data_dir().join("limits.json"), t);
         }
     }
 }
