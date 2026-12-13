@@ -174,7 +174,7 @@ pub fn run(start: Start) -> After {
         let weak = w.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(60), move || {
             if let Some(w) = weak.upgrade() {
-                round_corners(&w);
+                crate::win::round_corners(w.window());
             }
         });
     }
@@ -232,35 +232,10 @@ fn finish(weak: &slint::Weak<SetupWindow>, failed: bool) {
 
 /// Middle of the primary screen's work area (set before showing, so it never jumps).
 fn center(w: &SetupWindow) {
-    use windows_sys::Win32::Foundation::RECT;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETWORKAREA, SystemParametersInfoW};
-    let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-    if unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut r as *mut RECT as *mut _, 0) } == 0 {
-        return;
-    }
+    let r = crate::win::work_area();
     let scale = unsafe { windows_sys::Win32::UI::HiDpi::GetDpiForSystem() } as f32 / 96.0;
     let (ww, wh) = ((w.get_width_px() * scale) as i32, (w.get_height_px() * scale) as i32);
     let x = r.left + ((r.right - r.left) - ww) / 2;
     let y = r.top + ((r.bottom - r.top) - wh).max(0) / 2;
     w.window().set_position(slint::PhysicalPosition::new(x, y));
-}
-
-fn round_corners(w: &SetupWindow) {
-    use slint::winit_030::WinitWindowAccessor;
-    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    w.window().with_winit_window(|ww| {
-        if let Ok(h) = ww.window_handle()
-            && let RawWindowHandle::Win32(h) = h.as_raw()
-        {
-            use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
-            use windows_sys::Win32::UI::WindowsAndMessaging::{SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos};
-            let hwnd = h.hwnd.get() as _;
-            let pref: i32 = DWMWCP_ROUND;
-            unsafe {
-                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &pref as *const i32 as *const _, 4);
-                // Without a frame change Windows keeps the square corners it drew first.
-                SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
-            }
-        }
-    });
 }

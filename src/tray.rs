@@ -3,6 +3,7 @@
 //! It runs on its own thread with a hidden window that receives the icon's
 //! messages, and adds the icon again when Explorer restarts.
 
+use crate::win::wide;
 use crate::{AppWindow, Shared};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
@@ -18,10 +19,6 @@ const ID_QUIT: usize = 3;
 static HWND_TRAY: AtomicPtr<core::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static CTX: OnceLock<(Shared, slint::Weak<AppWindow>)> = OnceLock::new();
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
 
 pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
     if CTX.set((state, weak)).is_err() {

@@ -6,7 +6,11 @@ use slint::ComponentHandle;
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, RECT};
 use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 
-fn wide(s: &str) -> Vec<u16> {
+/// Process creation flag: no console window for a child process.
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// A string as UTF-16 with a closing zero, for Win32.
+pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -26,10 +30,10 @@ pub fn single_instance() -> bool {
     }
 }
 
-fn hwnd(app: &AppWindow) -> Option<HWND> {
+fn hwnd(window: &slint::Window) -> Option<HWND> {
     use slint::winit_030::WinitWindowAccessor;
     use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    app.window()
+    window
         .with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
             RawWindowHandle::Win32(h) => Some(h.hwnd.get() as HWND),
             _ => None,
@@ -42,15 +46,8 @@ pub fn style_window(app: &AppWindow) {
     use slint::winit_030::WinitWindowAccessor;
     use slint::winit_030::winit::platform::windows::WindowExtWindows;
     app.window().with_winit_window(|w| w.set_skip_taskbar(true));
-    if let Some(h) = hwnd(app) {
+    if let Some(h) = hwnd(app.window()) {
         unsafe {
-            let pref: i32 = windows_sys::Win32::Graphics::Dwm::DWMWCP_ROUND;
-            windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
-                h,
-                windows_sys::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE as u32,
-                &pref as *const i32 as *const _,
-                4,
-            );
             let ex = wm::GetWindowLongPtrW(h, wm::GWL_EXSTYLE);
             wm::SetWindowLongPtrW(h, wm::GWL_EXSTYLE, ex | (wm::WS_EX_TOOLWINDOW as isize));
             // No system menu / min / max: otherwise Windows draws a close "X"
@@ -58,9 +55,25 @@ pub fn style_window(app: &AppWindow) {
             let st = wm::GetWindowLongPtrW(h, wm::GWL_STYLE);
             let strip = (wm::WS_SYSMENU | wm::WS_MINIMIZEBOX | wm::WS_MAXIMIZEBOX) as isize;
             wm::SetWindowLongPtrW(h, wm::GWL_STYLE, st & !strip);
-            wm::SetWindowPos(h, std::ptr::null_mut(), 0, 0, 0, 0,
-                wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOZORDER | wm::SWP_NOACTIVATE | wm::SWP_FRAMECHANGED);
         }
+    }
+    round_corners(app.window());
+}
+
+/// Rounded Windows 11 corners. Call once the native window exists; the frame
+/// change makes Windows redraw the square corners it drew first.
+pub fn round_corners(window: &slint::Window) {
+    let Some(h) = hwnd(window) else { return };
+    unsafe {
+        let pref: i32 = windows_sys::Win32::Graphics::Dwm::DWMWCP_ROUND;
+        windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(
+            h,
+            windows_sys::Win32::Graphics::Dwm::DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            &pref as *const i32 as *const _,
+            4,
+        );
+        wm::SetWindowPos(h, std::ptr::null_mut(), 0, 0, 0, 0,
+            wm::SWP_NOMOVE | wm::SWP_NOSIZE | wm::SWP_NOZORDER | wm::SWP_NOACTIVATE | wm::SWP_FRAMECHANGED);
     }
 }
 
@@ -107,7 +120,7 @@ pub fn apply_look(app: &AppWindow, look: Look) {
     if APPLIED.with(|a| a.get()) == Some(look) {
         return;
     }
-    let Some(h) = hwnd(app) else { return };
+    let Some(h) = hwnd(app.window()) else { return };
     APPLIED.with(|a| a.set(Some(look)));
     app.window().with_winit_window(|w| {
         let _ = w.set_cursor_hittest(!look.click_through);
@@ -138,7 +151,7 @@ pub fn apply_look(app: &AppWindow, look: Look) {
 
 /// Native 1px border in the theme's colour (follows the rounded corners).
 pub fn set_border(app: &AppWindow, dark: bool) {
-    if let Some(h) = hwnd(app) {
+    if let Some(h) = hwnd(app.window()) {
         // COLORREF is 0x00BBGGRR
         let color: u32 = if dark { 0x003e3636 } else { 0x00e7e1e1 };
         unsafe {
@@ -152,7 +165,8 @@ pub fn set_border(app: &AppWindow, dark: bool) {
     }
 }
 
-fn work_area() -> RECT {
+/// The primary monitor's work area (screen minus taskbar), in physical pixels.
+pub fn work_area() -> RECT {
     let mut wa = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
     unsafe {
         wm::SystemParametersInfoW(wm::SPI_GETWORKAREA, 0, &mut wa as *mut RECT as *mut _, 0);
@@ -209,7 +223,7 @@ pub fn place(app: &AppWindow, corner: u8, free: Option<(i32, i32, bool)>) {
 
 /// The mouse is over the overlay.
 pub fn cursor_inside(app: &AppWindow) -> bool {
-    let Some(h) = hwnd(app) else { return false };
+    let Some(h) = hwnd(app.window()) else { return false };
     unsafe {
         let mut p = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
         let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
@@ -251,7 +265,7 @@ pub fn drag(app: &AppWindow) {
 
 /// Hides or shows the window without taking focus.
 pub fn set_visible(app: &AppWindow, visible: bool) {
-    if let Some(h) = hwnd(app) {
+    if let Some(h) = hwnd(app.window()) {
         unsafe {
             let now = wm::IsWindowVisible(h) != 0;
             if now != visible {
@@ -263,7 +277,7 @@ pub fn set_visible(app: &AppWindow, visible: bool) {
 
 /// Gives the overlay keyboard focus (after the shortcut), so 1–4 work.
 pub fn focus_self(app: &AppWindow) {
-    if let Some(h) = hwnd(app) {
+    if let Some(h) = hwnd(app.window()) {
         unsafe {
             wm::SetForegroundWindow(h);
         }
@@ -390,7 +404,6 @@ pub fn beep() {
 /// the Claude desktop app by its window.
 pub fn focus_app(entry: &str, cwd: &str) {
     use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     match entry {
         "VS Code" if !cwd.is_empty() => {
             let _ = std::process::Command::new("cmd")

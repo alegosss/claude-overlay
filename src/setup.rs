@@ -9,12 +9,12 @@
 //! For tests: CLAUDE_OVERLAY_INSTALL_DIR moves the install folder and
 //! CLAUDE_CONFIG_DIR (Claude Code's own) moves ~/.claude.
 
+use crate::win::{CREATE_NO_WINDOW, wide};
 use serde_json::{Value, json};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const PLUGIN_ID: &str = "claude-overlay@claude-overlay";
 const MARKETPLACE: &str = "claude-overlay";
 const UNINSTALL_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ClaudeOverlay";
@@ -348,10 +348,6 @@ fn set_status_line(on: bool) -> Outcome {
 }
 
 // ---------- registry ----------
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
 
 fn reg_set_sz(key: &str, name: &str, value: &str) {
     use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
