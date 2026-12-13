@@ -300,6 +300,23 @@ fn ring(lang: u8, w: Option<model::Window>, weekly: bool, eta: Option<i64>) -> R
     }
 }
 
+/// Puts `rows` into a list in the UI. Reuses the list's model and changes only
+/// the rows that differ, so items stay (and can slide) instead of being rebuilt;
+/// a new model only when the number of rows changed.
+fn fill<T: Clone + PartialEq + 'static>(cur: ModelRc<T>, rows: Vec<T>, set: impl FnOnce(ModelRc<T>)) {
+    if let Some(m) = cur.as_any().downcast_ref::<VecModel<T>>()
+        && m.row_count() == rows.len()
+    {
+        for (k, r) in rows.into_iter().enumerate() {
+            if m.row_data(k).as_ref() != Some(&r) {
+                m.set_row_data(k, r);
+            }
+        }
+        return;
+    }
+    set(ModelRc::new(VecModel::from(rows)));
+}
+
 thread_local! {
     /// The language the UI strings were last set for.
     static TR_LANG: std::cell::Cell<Option<u8>> = const { std::cell::Cell::new(None) };
@@ -450,19 +467,8 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     let listed = if all { active.len() } else { 1 };
     app.set_compact_all(all);
     app.set_more_text(if rows.len() > listed { format!("+{}", rows.len() - listed).into() } else { SharedString::new() });
-    app.set_active(ModelRc::new(VecModel::from(active)));
-    // Reuse the list model so rows stay (and can slide) instead of being rebuilt.
-    let cur = app.get_sessions();
-    match cur.as_any().downcast_ref::<VecModel<SessionRow>>() {
-        Some(m) if m.row_count() == rows.len() => {
-            for (k, r) in rows.into_iter().enumerate() {
-                if m.row_data(k).as_ref() != Some(&r) {
-                    m.set_row_data(k, r);
-                }
-            }
-        }
-        _ => app.set_sessions(ModelRc::new(VecModel::from(rows))),
-    }
+    fill(app.get_active(), active, |m| app.set_active(m));
+    fill(app.get_sessions(), rows, |m| app.set_sessions(m));
     st.shown = vis.iter().map(|&i| st.sessions[i].id.clone()).collect();
 
     let open = st.open_count();
@@ -492,7 +498,7 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
                     .zip(&selected[*idx])
                     .map(|((l, d), s)| OptRow { label: l.clone().into(), desc: d.clone().into(), selected: *s })
                     .collect();
-                app.set_q_options(ModelRc::new(VecModel::from(opts)));
+                fill(app.get_q_options(), opts, |m| app.set_q_options(m));
                 app.set_q_other_selected(other_sel[*idx]);
                 if app.get_q_other().as_str() != other[*idx] {
                     app.set_q_other(other[*idx].clone().into());
@@ -525,7 +531,7 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
                 }
                 app.set_plan_intro(plan.intro.clone().into());
                 let items: Vec<PlanItem> = plan.visible().map(|(t, k)| PlanItem { text: t.clone().into(), state: *k }).collect();
-                app.set_plan_items(ModelRc::new(VecModel::from(items)));
+                fill(app.get_plan_items(), items, |m| app.set_plan_items(m));
                 let pinned = st.pinned.contains(&s.id);
                 app.set_pin_text(match (lang, pinned) {
                     (0, false) => "Prikvači na vrh",
