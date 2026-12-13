@@ -1,103 +1,118 @@
 # Claude overlay
 
-Mali prozor uvijek na vrhu (Windows 11). Pokazuje sve Claude Code sesije (CLI, VS Code ekstenzija, Code tab u Claude Desktopu), odgovara na Claudeova pitanja, zahtjeve za dopuštenje i prijedloge s kraja odgovora te prikazuje 5-satni i tjedni limit.
-*A small always-on-top window for Windows 11 that shows every Claude Code session, answers Claude's questions, permission requests and end-of-turn suggestions, and shows the 5-hour and weekly limits. Croatian and English, switchable in Settings.*
+A small always-on-top window for Windows that shows every Claude Code session at a glance: the CLI, the VS Code extension and the Code tab in Claude Desktop. It answers Claude's questions, permission requests and end-of-turn suggestions, shows each session's task list, and shows your 5-hour and weekly limits.
 
-Lagan je: Rust + Slint sa softverskim crtanjem, bez preglednika i bez Electrona. Troši oko 20 MB RAM-a (4–5 MB privatno) i praktički 0 % procesora dok miruje.
+It is light: Rust and Slint with software rendering, no browser and no Electron. It uses about 20 MB of RAM (4–5 MB private) and practically 0 % CPU when idle.
 
-![Smanjeno](screenshots/smanjeno.png) ![Prošireno](screenshots/prosireno.png)
+The app is in English and Croatian (*hrvatski*); switch in Settings.
 
-## Što zna
+![Collapsed](screenshots/smanjeno.png) ![Expanded](screenshots/prosireno.png)
 
-**Sesije**
-- Stanje svake sesije (radi, čeka, gotovo, greška) i jedna rečenica o tome što upravo radi.
-- Koliko dugo sesija radi i upozorenje „Zapela?“ kad dugo ništa ne javlja.
-- Oznaka **Remote** za sesije s uključenim Remote Controlom (VS Code, Desktop i terminal).
-- Redoslijed se ne mijenja dok rade; gotove sesije kliznu na dno. Desni klik prikvači sesiju na vrh.
-- Kad je miš iznad gotove sesije, prikaže se Claudeov zadnji odgovor.
-- Klik na sesiju otvara njezinu aplikaciju, a ako njezino pitanje čeka u overlayu, otvara to pitanje.
+> Not affiliated with or endorsed by Anthropic. "Claude" and "Claude Code" are Anthropic's names; this is an independent community tool that works with them.
 
-**Odgovaranje**
-- Pitanja (`AskUserQuestion`) s opcijama, „Drugo“ i tipkama 1–4 / Enter.
-- Dopuštenja: Odbij, Dopusti, Uvijek dopusti (pravilo koje predlaže sam Claude Code).
-- Prijedlozi s kraja odgovora (okvir s gumbima u Claude desktop aplikaciji).
-- Iznad pitanja stoji kontekst: Claudeov tekst prije pitanja.
-- „Otvori sesiju“ otvara aplikaciju, a pitanje ostaje u overlayu (gumb „Odgovori“ u popisu). „Odgovori u Claudeu“ ga vraća Claudeovu prozoru.
+## Install
 
-**Limiti**
-- Kružići za 5-satni i tjedni limit; boja ide od zelene do tamnocrvene.
-- Vrijeme do resetiranja (u zadnjoj minuti odbrojava sekunde) i procjena „pun za ~40 min“.
-- Upozorenje na 80 % i 90 %, s X za zatvaranje.
+1. Download `claude-overlay.exe` from [Releases](https://github.com/alegosss/claude-overlay/releases) and run it.
+2. A setup window opens: pick the language, choose the options, then **Install**.
+3. In Claude Code sessions that are already open, type `/reload-plugins` (or restart them).
 
-**Ostalo**
-- Smanjeni prikaz s jednom ili svim aktivnim sesijama; strelice se okreću u donjim kutovima.
-- Obavijest: rub overlaya zasvijetli (i zvuk) kad sesija pita, završi ili limit prijeđe granicu.
-- Prečac Ctrl+Alt+C (ili Ctrl+Shift+Space) za prikaži/sakrij; kad čeka pitanje, fokusira ga.
-- Skrivanje kod igre ili videa preko cijelog ekrana, pokretanje s Windowsom, slobodno pomicanje mišem.
-- Tamna i svijetla tema, neprozirnost s zamućenjem pozadine (akril), širina i veličina 100/115/130 %, klikanje kroz overlay (Ctrl za klik).
+You need [Claude Code](https://claude.com/claude-code) (the `claude` command) and Windows 10 or 11. Limits need a Pro or Max plan.
 
-Sve se uključuje i podešava u Postavkama (zupčanik).
+The exe is not code-signed, so Windows SmartScreen may warn the first time: choose **More info → Run anyway**.
 
-## Instalacija
+Setup:
+1. copies the program to `%LOCALAPPDATA%\Programs\Claude Overlay` (you can delete the downloaded exe afterwards),
+2. unpacks the plugin next to it (the hook program is built into the exe) and installs it with `claude plugin`,
+3. sets the status line if you have none (it saves `settings.json.bak-overlay` first),
+4. optionally: start with Windows, a Start menu shortcut and a desktop shortcut,
+5. adds the overlay to Windows Settings › Apps, with Uninstall.
 
-1. Preuzmi `claude-overlay.exe` (GitHub Releases) i pokreni ga.
-2. Otvori se prozor za postavljanje: odaberi jezik, pa što da napravi, pa **Instaliraj**.
-3. U otvorenim Claude Code sesijama upiši `/reload-plugins` (ili ih ponovno pokreni).
+Running a newer downloaded exe updates the install. Repair and uninstall are in the overlay's settings (**Setup and uninstall**) and in Windows Settings › Apps. Uninstall puts Claude Code back as it was: it removes the plugin, the status line (only if it is ours), start with Windows, the shortcuts and the program.
 
-*Download `claude-overlay.exe`, run it and follow the setup window; then type `/reload-plugins` in open Claude Code sessions.*
+## Features
 
-Treba ti [Claude Code](https://claude.com/claude-code) (naredba `claude`), Windows 10 ili 11 i Pro ili Max pretplata za limite.
+**Sessions**
+- Each session's state (working, waiting, done, error) and one line on what it is doing right now.
+- How long a session has been working, and a "Stuck?" warning when it has been silent for a long time.
+- A **Remote** badge for sessions with Remote Control on (VS Code, Desktop and terminal).
+- The order stays put while sessions work; finished ones slide to the bottom. Right-click pins a session to the top.
+- Hover a finished session to see Claude's last reply.
+- Optionally name sessions by their title in the Claude app instead of the folder name.
 
-Postavljanje:
-1. kopira program u `%LOCALAPPDATA%\Programs\Claude Overlay` (preuzeti exe zatim možeš obrisati),
-2. raspakira plugin pored njega (hook program je ugrađen u exe) i instalira ga naredbom `claude plugin`,
-3. postavlja statusnu liniju ako je još nemaš (prije toga sprema kopiju `settings.json.bak-overlay`),
-4. po izboru: pokretanje s Windowsom, prečac u izborniku Start i na radnoj površini,
-5. upisuje overlay u Postavke sustava > Aplikacije, s opcijom deinstalacije.
+**Task lists**
+- When a session keeps a task list, its row shows the progress (2/5) and the step it is on.
+- Click the row to see the whole list: done, running and waiting steps, as in Claude Code.
+- Built from the tools Claude already uses (`update_plan` in Desktop, `TodoWrite` and `TaskCreate` / `TaskUpdate` in the CLI and VS Code), so it costs no usage.
 
-Ponovno pokretanje preuzetog exe-a ažurira instalaciju. Popravak i uklanjanje su i u postavkama overlaya (**Postavljanje i uklanjanje**) i u Postavkama sustava > Aplikacije. Uklanjanje vraća Claude Code kakav je bio: briše plugin, statusnu liniju (samo ako je naša), pokretanje s Windowsom, prečace i program.
+**Answering**
+- Questions (`AskUserQuestion`) with their options, "Other" and keys 1–4 / Enter.
+- Permissions: Deny, Allow, Always allow (the rule Claude Code itself suggests).
+- End-of-turn suggestions (the button box in the Claude desktop app).
+- Above a question: Claude's text just before it, for context.
+- "Open session" brings the app up and keeps the question in the overlay; "Answer in Claude" hands it back to Claude's own dialog.
 
-## Dijelovi
+**Limits**
+- Rings for the 5-hour and weekly limits, coloured from green to dark red.
+- Time until reset (counting seconds in the last minute) and an estimate such as "full in ~40 min".
+- Warnings at 80 % and 90 %.
 
-| Dio | Što radi |
+**Other**
+- Collapsed view with the most important session or every active one; double-click it to expand.
+- Notifications: the overlay's edge glows (plus a sound) when a session asks, finishes, or a limit passes a threshold.
+- Shortcut Ctrl+Alt+C (or Ctrl+Shift+Space) to show / hide; when a question waits, it focuses it.
+- Hides during full-screen games and video, starts with Windows, can be moved freely.
+- Dark and light theme, opacity with background blur (acrylic), width and size 100/115/130 %, click-through (hold Ctrl to click).
+
+Everything is switched on and tuned in Settings (the gear).
+
+## Parts
+
+| Part | What it does |
 |---|---|
-| `claude-overlay.exe` | Prozor i postavljanje. Sluša samo na `127.0.0.1`, s tokenom iz `%APPDATA%\claude-overlay\server.json`. |
-| `claude-overlay-hook.exe` (`hook/`) | Mali program (~350 KB) koji Claude Code pokreće za svaki hook. Šalje događaj prozoru, a kod pitanja, dopuštenja i prijedloga čeka tvoj odgovor. Ako prozor ne radi, odmah izlazi i Claude radi kao inače. Ugrađen je u `claude-overlay.exe`. |
-| `plugin/` | Claude Code plugin: hookovi (`hooks/hooks.json`) i modul (`hooks/limits.ts`) za limite, Remote Control i prijavu sesije. Također ugrađen u exe. |
-| `claude-overlay-hook.exe statusline` | Naredba za statusnu liniju (CLI): šalje limite i ispisuje kratak redak. |
+| `claude-overlay.exe` | The window and the setup. Listens on `127.0.0.1` only, with a token from `%APPDATA%\claude-overlay\server.json`. |
+| `claude-overlay-hook.exe` (`hook/`) | A tiny program (~350 KB) Claude Code runs for each hook. It sends the event to the window and, for questions, permissions and suggestions, waits for your answer. If the window isn't running it exits at once and Claude carries on as usual. Built into `claude-overlay.exe`. |
+| `plugin/` | The Claude Code plugin: hooks (`hooks/hooks.json`) and a module (`hooks/limits.ts`) for limits, Remote Control and session start. Also built into the exe. |
+| `claude-overlay-hook.exe statusline` | The status line command (CLI): forwards the limits and prints a short line. |
 
-## Izrada iz izvornog koda
+## Build from source
 
 ```powershell
 cargo build --release
 .\target\release\claude-overlay.exe
 ```
 
-`build.rs` prvo izgradi hook program (zasebno, u svojoj mapi) i ugradi ga u `claude-overlay.exe`, zajedno s ikonom (`assets/icon.ico`, treba `windres` iz MSYS2/MinGW). Pokrenut izvan instalacijske mape, release exe otvara postavljanje; `--no-setup` ga preskače, `--setup` i `--uninstall` ga otvaraju. `install.ps1` radi isto: izgradi pa pokrene postavljanje.
+`build.rs` first builds the hook program (separately, in its own folder) and embeds it in `claude-overlay.exe`, together with the icon (`assets/icon.ico`, which needs `windres` from MSYS2 / MinGW). Run from outside the install folder, the release exe opens setup; `--no-setup` skips it, `--setup` and `--uninstall` open it. `install.ps1` does the same: build, then open setup.
 
-## Kako radi
+## How it works
 
-- **Status:** hookovi `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `StopFailure`, `SessionEnd`. Rečenica o tome što sesija radi dolazi iz opisa alata, pa ne troši limit.
-- **Pitanja:** `PreToolUse` za `AskUserQuestion` vraća `allow` s `updatedInput.answers`.
-- **Dopuštenja:** `PermissionRequest` vraća `allow` ili `deny`.
-- **Prijedlozi s kraja odgovora:** overlay pamti pitanje iz desktop alata `wrap_up`; kad sesija stane, `Stop` hook čeka odgovor i vraća ga Claudeu (`decision: block`), pa Claude nastavi.
-- **Rok:** bez odgovora na vrijeme (2, 5 ili 10 min) pitanje se vraća u Claudeov normalni dijalog.
-- **Limiti:** modul sluša `session.measure` u svakoj sesiji i prosljeđuje `five_hour` i `seven_day`. Starija, niža brojka iz istog razdoblja (iz mirne sesije) se zanemaruje. Zadnja vrijednost čuva se u `limits.json`. Radi uz Pro ili Max pretplatu.
-- **Remote Control:** overlay čita `~\.claude\sessions\<pid>.json` (`bridgeSessionId`) i datoteke sesija Claude desktop aplikacije (`remoteControlUserEnabled`).
-- **Zapisnik:** napravi praznu datoteku `%APPDATA%\claude-overlay\debug.flag`, pa overlay svaki događaj zapisuje u `debug.log`.
+- **Status:** the hooks `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `StopFailure`, `SessionEnd`. The line on what a session is doing comes from the tool's description, so it costs no usage.
+- **Questions:** `PreToolUse` for `AskUserQuestion` returns `allow` with `updatedInput.answers`.
+- **Permissions:** `PermissionRequest` returns `allow` or `deny`.
+- **End-of-turn suggestions:** the overlay remembers the question from the desktop tool `wrap_up`; when the session stops, the `Stop` hook waits for the answer and gives it back to Claude (`decision: block`), so Claude carries on.
+- **Background work:** a `Stop` with `background_tasks` (a shell command, a subagent) keeps the session as working; a standing `MCP task` watch does not.
+- **Timeout:** with no answer in time (2, 5 or 10 min) the question goes back to Claude's normal dialog.
+- **Limits:** the module listens to `session.measure` in each session and forwards `five_hour` and `seven_day`. An older, lower figure for the same window (from an idle session) is ignored. The last value is kept in `limits.json`.
+- **Remote Control and titles:** the overlay reads `~\.claude\sessions\<pid>.json` (`bridgeSessionId`, `name`) and the Claude desktop app's session files (`remoteControlUserEnabled`, `title`).
+- **Log:** create an empty file `%APPDATA%\claude-overlay\debug.flag` and the overlay writes every event to `debug.log`.
 
-## Razvoj
+## Development
 
 ```bash
-cargo build                 # debug build ima /dev/ endpointe za testove i svoju mapu podataka (claude-overlay-dev)
+cargo build                 # the debug build has /dev/ endpoints for tests and its own data folder (claude-overlay-dev)
 ./target/debug/claude-overlay.exe &
-bash tools/demo.sh          # primjeri sesija
-bash tools/e2e.sh           # testovi od kraja do kraja (pitanja, dopuštenja, rokovi)
-powershell -File tools/snap.ps1 -Name claude-overlay   # snimka prozora
+bash tools/demo.sh          # sample sessions
+bash tools/demo-plan.sh     # sample task lists
+bash tools/e2e.sh           # end-to-end tests (questions, permissions, timeouts)
+powershell -File tools/snap.ps1 -Name claude-overlay   # screenshot of the window
+python tools/make_icon.py   # redraw assets/icon.ico
 ```
 
-Postavljanje bez diranja prave instalacije: `CLAUDE_OVERLAY_INSTALL_DIR` mijenja instalacijsku mapu (tada se ne diraju ni Run zapis, prečaci ni Postavke > Aplikacije), a `CLAUDE_CONFIG_DIR` (Claude Codeova) mijenja `~/.claude`:
+Setup without touching your real install: `CLAUDE_OVERLAY_INSTALL_DIR` changes the install folder (the Run entry, shortcuts and Settings › Apps are then left alone), and Claude Code's own `CLAUDE_CONFIG_DIR` changes `~/.claude`:
 
 ```bash
 CLAUDE_OVERLAY_INSTALL_DIR="C:\\tmp\\co" CLAUDE_CONFIG_DIR="C:\\tmp\\claude" ./target/debug/claude-overlay.exe --setup
 ```
+
+## License
+
+[GPL-3.0](LICENSE). The Claude symbol in the icon is from Wikimedia Commons (public domain).

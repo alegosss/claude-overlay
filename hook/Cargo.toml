@@ -3,6 +3,7 @@ name = "claude-overlay-hook"
 version = "0.1.0"
 edition = "2024"
 description = "The small program Claude Code runs for each hook event; forwards it to the overlay"
+license = "GPL-3.0-only"
 
 [dependencies]
 serde_json = "1.0.157"
