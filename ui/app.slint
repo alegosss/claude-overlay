@@ -470,6 +470,69 @@ component PlanBar inherits Rectangle {
     }
 }
 
+// A spinning arc (the step that is running). The arc is redrawn from the
+// animation clock: rotating a Path is not drawn by the software renderer.
+component Spinner inherits Rectangle {
+    in property <bool> spin: true;
+    in property <length> thickness: 1.8px;
+    property <angle> a0: spin ? mod(animation-tick() / 1ms, 1000) / 1000 * 360deg : 0deg;
+    property <angle> a1: a0 + 90deg;
+    width: 16px;
+    height: 16px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 12 3 A 9 9 0 1 1 11.99 3";
+        stroke: Theme.track;
+        stroke-width: root.thickness;
+        fill: transparent;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M " + (12 + 9 * sin(root.a0)) + " " + (12 - 9 * cos(root.a0)) + " A 9 9 0 0 1 " + (12 + 9 * sin(root.a1)) + " " + (12 - 9 * cos(root.a1));
+        stroke: Theme.accent;
+        stroke-width: root.thickness;
+        stroke-line-cap: round;
+        fill: transparent;
+    }
+}
+
+// Small ring for a task list's progress (done / total).
+component MiniRing inherits Rectangle {
+    in property <int> done;
+    in property <int> total;
+    property <float> f: total > 0 ? min(1, done / total) : 0;
+    property <angle> a: f * 360deg;
+    width: 16px;
+    height: 16px;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 12 3 A 9 9 0 1 1 11.99 3";
+        stroke: Theme.track;
+        stroke-width: 3.2px;
+        fill: transparent;
+    }
+    if root.f > 0: Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.f >= 1 ? "M 12 3 A 9 9 0 1 1 11.99 3" : "M 12 3 A 9 9 0 " + (root.f > 0.5 ? "1" : "0") + " 1 " + (12 + 9 * sin(root.a)) + " " + (12 - 9 * cos(root.a));
+        stroke: Theme.accent;
+        stroke-width: 3.2px;
+        stroke-line-cap: round;
+        fill: transparent;
+    }
+}
+
 // The mark in front of a task: done (check), running (arc), waiting (dashed).
 component TaskIcon inherits Rectangle {
     in property <int> state;
@@ -492,37 +555,13 @@ component TaskIcon inherits Rectangle {
             fill: transparent;
         }
     }
-    if root.state == 1: Rectangle {
-        Path {
-            width: 100%;
-            height: 100%;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            commands: "M12 3a9 9 0 1 1 -0.01 0";
-            stroke: Theme.track;
-            stroke-width: 2.6px;
-            fill: transparent;
-        }
-        Path {
-            width: 100%;
-            height: 100%;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            commands: "M12 3a9 9 0 0 1 9 9";
-            stroke: Theme.accent;
-            stroke-width: 2.6px;
-            stroke-line-cap: round;
-            fill: transparent;
-            // Turns only on the task list screen, so the overlay stays idle elsewhere.
-            transform-rotation: root.spin ? (animation-tick() / 1100ms) * 360deg : 0deg;
-        }
-    }
+    if root.state == 1: Spinner { spin: root.spin; }
     if root.state == 0: Path {
         width: 100%;
         height: 100%;
         viewbox-width: 24;
         viewbox-height: 24;
-        commands: "M12.94 3.05A9 9 0 0 1 16.90 4.45 M18.99 6.34A9 9 0 0 1 20.80 10.13 M20.95 12.94A9 9 0 0 1 19.55 16.90 M17.66 18.99A9 9 0 0 1 13.87 20.80 M11.06 20.95A9 9 0 0 1 7.10 19.55 M5.01 17.66A9 9 0 0 1 3.20 13.87 M3.05 11.06A9 9 0 0 1 4.45 7.10 M6.34 5.01A9 9 0 0 1 10.13 3.20";
+        commands: "M14.33 3.31A9 9 0 0 1 18.36 5.64 M20.69 9.67A9 9 0 0 1 20.69 14.33 M18.36 18.36A9 9 0 0 1 14.33 20.69 M9.67 20.69A9 9 0 0 1 5.64 18.36 M3.31 14.33A9 9 0 0 1 3.31 9.67 M5.64 5.64A9 9 0 0 1 9.67 3.31";
         stroke: Theme.muted;
         stroke-width: 2px;
         stroke-line-cap: round;
@@ -869,6 +908,10 @@ export component AppWindow inherits Window {
 
         // ===== COMPACT =====
         if root.view == 0: FadeIn {
+        // Double-click anywhere on the collapsed overlay expands it.
+        TouchArea {
+            double-clicked => { root.expand(); }
+        }
         HorizontalLayout {
             padding: 8px;
             padding-left: 10px;
@@ -889,6 +932,7 @@ export component AppWindow inherits Window {
                     pointer-event(e) => {
                         if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.drag(); }
                     }
+                    double-clicked => { root.expand(); }
                 }
             }
             if root.compact-all: VerticalLayout {
@@ -920,6 +964,20 @@ export component AppWindow inherits Window {
                         overflow: elide;
                         horizontal-stretch: 1;
                         vertical-alignment: center;
+                    }
+                    if a.plan-total > 0: HorizontalLayout {
+                        spacing: 4px;
+                        horizontal-stretch: 0;
+                        VerticalLayout {
+                            alignment: center;
+                            MiniRing { width: 13px; height: 13px; done: a.plan-done; total: a.plan-total; }
+                        }
+                        Text {
+                            text: a.plan-done + "/" + a.plan-total;
+                            font-size: 10.5px;
+                            color: Theme.text;
+                            vertical-alignment: center;
+                        }
                     }
                     Text {
                         text: a.dur;
@@ -982,11 +1040,11 @@ export component AppWindow inherits Window {
                         horizontal-stretch: 0;
                         VerticalLayout {
                             alignment: center;
-                            PlanBar { width: 26px; done: root.top.plan-done; total: root.top.plan-total; }
+                            MiniRing { done: root.top.plan-done; total: root.top.plan-total; }
                         }
                         Text {
                             text: root.top.plan-done + "/" + root.top.plan-total;
-                            font-size: 10.5px;
+                            font-size: 11px;
                             color: Theme.text;
                             vertical-alignment: center;
                         }
@@ -1002,11 +1060,20 @@ export component AppWindow inherits Window {
                         mt := Text { text: root.more-text; font-size: 10.5px; font-weight: 600; color: Theme.muted; }
                     }
                 }
-                Text {
-                    text: root.top.line;
-                    font-size: 11.5px;
-                    color: Theme.muted;
-                    overflow: elide;
+                HorizontalLayout {
+                    spacing: 6px;
+                    // Working through a task list: the line is its current step.
+                    if root.top.plan-total > 0 && root.top.status == 0 && root.top.plan-done < root.top.plan-total: VerticalLayout {
+                        alignment: center;
+                        Spinner { width: 12px; height: 12px; thickness: 1.3px; }
+                    }
+                    Text {
+                        text: root.top.line;
+                        font-size: 11.5px;
+                        color: Theme.muted;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
                 }
             }
             VerticalLayout {
@@ -1489,6 +1556,7 @@ export component AppWindow inherits Window {
                 }
                 Btn {
                     text: root.pin-text;
+                    primary: true;
                     horizontal-stretch: 1;
                     clicked => { root.plan-pin(); }
                 }
