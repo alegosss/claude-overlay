@@ -35,7 +35,7 @@ fn note(lang: i32, raw: &str) -> String {
 
 pub fn run(start: Start) -> After {
     let w = SetupWindow::new().expect("setup window");
-    let lang = crate::model::Settings::load().lang as i32;
+    let lang = crate::settings::Settings::load().lang as i32;
     w.set_lang(lang);
     w.set_flag_hr(crate::flag(include_bytes!("../ui/img/hr.rgba")));
     w.set_flag_en(crate::flag(include_bytes!("../ui/img/en.rgba")));
@@ -70,7 +70,7 @@ pub fn run(start: Start) -> After {
             let Some(w) = weak.upgrade() else { return };
             w.set_lang(i);
             // The overlay starts in the language chosen here.
-            let mut s = crate::model::Settings::load();
+            let mut s = crate::settings::Settings::load();
             s.lang = i.clamp(0, 1) as u8;
             s.save();
         }

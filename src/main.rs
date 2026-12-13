@@ -7,6 +7,7 @@ mod i18n;
 mod model;
 mod rc;
 mod server;
+mod settings;
 mod setup;
 mod setup_ui;
 mod tray;
@@ -25,7 +26,7 @@ fn main() {
     if setup_first() {
         return;
     }
-    win::set_zoom_env(model::Settings::load().zoom_factor());
+    win::set_zoom_env(settings::Settings::load().zoom_factor());
     // After a restart (new size), wait for the old copy to let go.
     let restarted = std::env::args().any(|a| a == "--restart");
     let mut ok = win::single_instance();
@@ -265,7 +266,7 @@ fn place_soon(app: &AppWindow, state: &Shared) {
     });
 }
 
-fn ring(lang: u8, w: Option<model::Window>, weekly: bool, eta: Option<i64>) -> RingData {
+fn ring(lang: u8, w: Option<settings::Window>, weekly: bool, eta: Option<i64>) -> RingData {
     let label: SharedString = i18n::limit_label(lang, weekly).into();
     // `sub` is the reset time; the UI puts a circular-arrow icon before it.
     let now = model::now_unix();

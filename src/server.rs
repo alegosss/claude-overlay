@@ -26,7 +26,7 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
     let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(0);
     let token = random_token();
     let info = json!({ "port": port, "token": token, "pid": std::process::id() });
-    let dir = crate::model::data_dir();
+    let dir = crate::settings::data_dir();
     let _ = std::fs::write(dir.join("server.json"), info.to_string());
 
     std::thread::spawn(move || {
