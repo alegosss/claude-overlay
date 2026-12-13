@@ -49,7 +49,7 @@ Running a newer downloaded exe updates the install. Repair and uninstall are in 
 **Answering**
 - Questions (`AskUserQuestion`) with their options, "Other" and keys 1–4 / Enter.
 - Permissions: Deny, Allow, Always allow (the rule Claude Code itself suggests).
-- End-of-turn suggestions (the button box in the Claude desktop app).
+- End-of-turn questions: the button box in the Claude desktop app, or a reply that simply ends with a question. Choices listed after a colon ("…: 1, 2 or 3?") become options, otherwise Yes / No, always with Other.
 - Above a question: Claude's text just before it, for context.
 - "Open session" brings the app up and keeps the question in the overlay; "Answer in Claude" hands it back to Claude's own dialog.
 
@@ -61,6 +61,7 @@ Running a newer downloaded exe updates the install. Repair and uninstall are in 
 **Other**
 - Collapsed view with the most important session or every active one. Double-click to expand or collapse.
 - An icon in the notification area: click to show or hide, right-click for Settings and Quit.
+- Settings › Performance: the animation frame rate (60 / 30 / 15), or no animations at all.
 - Notifications: the overlay's edge glows (plus a sound) when a session asks, finishes, or a limit passes a threshold.
 - Shortcut Ctrl+Alt+C (or Ctrl+Shift+Space) to show / hide; when a question waits, it focuses it.
 - Hides during full-screen games and video, starts with Windows, can be moved freely.
@@ -91,8 +92,8 @@ cargo build --release
 - **Status:** the hooks `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Notification`, `Stop`, `StopFailure`, `SessionEnd`. The line on what a session is doing comes from the tool's description, so it costs no usage.
 - **Questions:** `PreToolUse` for `AskUserQuestion` returns `allow` with `updatedInput.answers`.
 - **Permissions:** `PermissionRequest` returns `allow` or `deny`.
-- **End-of-turn suggestions:** the overlay remembers the question from the desktop tool `wrap_up`; when the session stops, the `Stop` hook waits for the answer and gives it back to Claude (`decision: block`), so Claude carries on.
-- **Background work:** a `Stop` with `background_tasks` (a shell command, a subagent) keeps the session as working; a standing `MCP task` watch does not.
+- **End-of-turn questions:** the overlay remembers the question from the desktop tool `wrap_up`, or takes the last line of the reply when it ends with "?"; when the session stops, the `Stop` hook waits for the answer and gives it back to Claude (`decision: block`), so Claude carries on.
+- **Background work:** a `Stop` with unfinished `background_tasks` (a shell command, a subagent) keeps the session as working; a standing `MCP task` watch and tasks that already ended do not.
 - **Timeout:** with no answer in time (2, 5 or 10 min) the question goes back to Claude's normal dialog.
 - **Limits:** the module listens to `session.measure` in each session and forwards `five_hour` and `seven_day`. An older, lower figure for the same window (from an idle session) is ignored. The last value is kept in `limits.json`.
 - **Remote Control and titles:** the overlay reads `~\.claude\sessions\<pid>.json` (`bridgeSessionId`, `name`) and the Claude desktop app's session files (`remoteControlUserEnabled`, `title`).
@@ -115,6 +116,41 @@ Setup without touching your real install: `CLAUDE_OVERLAY_INSTALL_DIR` changes t
 ```bash
 CLAUDE_OVERLAY_INSTALL_DIR="C:\\tmp\\co" CLAUDE_CONFIG_DIR="C:\\tmp\\claude" ./target/debug/claude-overlay.exe --setup
 ```
+
+## FAQ
+
+**Windows says "Windows protected your PC".**
+The exe is not code-signed, so SmartScreen warns the first time. Choose **More info → Run anyway**. The SHA-256 of each release file is in the release notes.
+
+**Do I need a Pro or Max plan?**
+Only for the limit rings: Claude Code reports the 5-hour and weekly limits for those plans. Sessions, task lists, questions and permissions work without them.
+
+**The limit rings show "–".**
+They fill in once a session with the plugin loaded reports usage. After installing, type `/reload-plugins` in open sessions (or restart them).
+
+**Questions or permissions don't show up in the overlay.**
+Check that the overlay is running, that **Answer questions and permissions in the overlay** is on in Settings, and that the session loaded the plugin (`/reload-plugins`). If the overlay isn't running, Claude Code asks in its own window as usual.
+
+**A session waits after its reply ends with a question.**
+That is the end-of-turn question waiting for your answer in the overlay. Answer it there, press **Answer in Claude**, or wait for the timeout (2, 5 or 10 min). To switch it off, turn off **Claude's end-of-turn suggestions too** in Settings.
+
+**Does it send anything over the internet?**
+No. The overlay listens only on `127.0.0.1`, with a random token kept in `%APPDATA%\claude-overlay\server.json`, and the hook program only talks to it there.
+
+**Does it slow Claude Code down?**
+The hook starts for each event and exits within a fraction of a second; if the overlay isn't running it exits at once.
+
+**How much CPU does it use?**
+Practically none while nothing happens. While a session works, the spinners and pulsing dots cost a little; lower **Animation FPS** or turn on **No animations** in Settings › Performance.
+
+**How do I uninstall it?**
+Windows Settings › Apps › Claude overlay › Uninstall, or **Setup and uninstall** in the overlay's settings. It removes the plugin, its status line, start with Windows, the shortcuts and the program.
+
+**Where are its settings?**
+`%APPDATA%\claude-overlay` (`settings.json`, `limits.json`).
+
+**Something is wrong. How do I report it?**
+Open an issue on [GitHub](https://github.com/alegosss/claude-overlay/issues). A log helps: create an empty file `%APPDATA%\claude-overlay\debug.flag`, reproduce the problem, and attach `debug.log` from the same folder (it lists events, not your conversations).
 
 ## License
 

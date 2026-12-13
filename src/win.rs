@@ -55,9 +55,22 @@ pub fn style_window(app: &AppWindow) {
             let st = wm::GetWindowLongPtrW(h, wm::GWL_STYLE);
             let strip = (wm::WS_SYSMENU | wm::WS_MINIMIZEBOX | wm::WS_MAXIMIZEBOX) as isize;
             wm::SetWindowLongPtrW(h, wm::GWL_STYLE, st & !strip);
+            windows_sys::Win32::UI::Shell::SetWindowSubclass(h, Some(stay_active), 1, 0);
         }
     }
     round_corners(app.window());
+}
+
+/// Windows draws a deeper shadow under the active window and a faint one once
+/// you click elsewhere; the overlay always looks active, so its shadow stays the same.
+unsafe extern "system" fn stay_active(h: HWND, msg: u32, wp: usize, lp: isize, _id: usize, _data: usize) -> isize {
+    use windows_sys::Win32::UI::Shell::DefSubclassProc;
+    unsafe {
+        if msg == wm::WM_NCACTIVATE {
+            return DefSubclassProc(h, msg, 1, lp);
+        }
+        DefSubclassProc(h, msg, wp, lp)
+    }
 }
 
 /// Rounded Windows 11 corners. Call once the native window exists; the frame

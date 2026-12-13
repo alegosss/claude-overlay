@@ -20,6 +20,13 @@ export global Theme {
     // 15 on spin-clock, which Rust advances at that rate.
     in-out property <int> spin-fps: 60;
     in-out property <duration> spin-clock;
+    // "No animations" setting: transitions jump to their end.
+    in-out property <bool> anim-off;
+    // A transition's progress (0..1, over `ms`) held to the Animation FPS
+    // setting: at 30 or 15 it moves in that many steps a second, at 60 smoothly.
+    public pure function frames(t: float, ms: float) -> float {
+        return spin-fps >= 60 || spin-fps <= 0 ? t : round(t * max(1, round(ms / 1000 * spin-fps))) / max(1, round(ms / 1000 * spin-fps));
+    }
     // Background opacity (0.3 .. 1). Text stays opaque.
     in-out property <float> glass: 1;
     // Frosted glass on: the blur shows through, so the surfaces get lighter.
@@ -327,13 +334,24 @@ export component SessionHeaderBar inherits Rectangle {
 export component PlanBar inherits Rectangle {
     in property <int> done;
     in property <int> total;
+    property <float> target: total > 0 ? min(1, done / total) : 0;
+    // Moves from the old value to the new one when a step is done; `k` runs
+    // towards `n` (linear), and the frames are held to the Animation FPS.
+    property <float> from;
+    property <float> to;
+    property <int> n: 0;
+    property <float> k: 0;
+    animate k { duration: Theme.anim-off ? 0ms : 400ms; easing: linear; }
+    init => { from = target; to = target; }
+    changed target => { from = shown; to = target; n += 1; k = n; }
+    property <float> t: Theme.frames(1 - (n - k), 400);
+    property <float> shown: from + (to - from) * (1 - (1 - t) * (1 - t));
     height: 4px;
     border-radius: 2px;
     background: Theme.track;
     Rectangle {
         x: 0;
-        width: root.total > 0 ? parent.width * root.done / root.total : 0;
-        animate width { duration: 300ms; easing: ease-out; }
+        width: parent.width * root.shown;
         border-radius: 2px;
         background: Theme.accent;
     }
@@ -376,7 +394,18 @@ export component Spinner inherits Rectangle {
 export component MiniRing inherits Rectangle {
     in property <int> done;
     in property <int> total;
-    property <float> f: total > 0 ? min(1, done / total) : 0;
+    property <float> target: total > 0 ? min(1, done / total) : 0;
+    // Fills when a step is done (starts at its value, no sweep on show), at
+    // the Animation FPS; the same scheme as PlanBar.
+    property <float> from;
+    property <float> to;
+    property <int> n: 0;
+    property <float> k: 0;
+    animate k { duration: Theme.anim-off ? 0ms : 500ms; easing: linear; }
+    init => { from = target; to = target; }
+    changed target => { from = f; to = target; n += 1; k = n; }
+    property <float> t: Theme.frames(1 - (n - k), 500);
+    property <float> f: from + (to - from) * (1 - (1 - t) * (1 - t));
     property <angle> a: f * 360deg;
     width: 16px;
     height: 16px;
@@ -409,18 +438,47 @@ export component TaskIcon inherits Rectangle {
     in property <bool> spin;
     width: 16px;
     height: 16px;
+    // When a step turns done while shown, the circle pops in and the check is
+    // drawn. `k` is animated towards `n`; p = 1 - (n - k) runs 0 -> 1 then.
+    // A list that opens with done steps shows them still (n = k = 0, p = 1).
+    property <int> n: 0;
+    property <float> k: 0;
+    animate k { duration: 520ms; easing: linear; }
+    changed state => {
+        if state == 2 && !Theme.anim-off {
+            n += 1;
+            k = n;
+        }
+    }
+    property <float> p: Theme.frames(1 - (n - k), 520);
+    // Circle: 0 -> 1 over the first 55 %, with a small overshoot.
+    property <float> c: min(1, p / 0.55);
+    property <float> scale: c < 1 ? 0.35 + 0.65 * (1 - (1 - c) * (1 - c)) * (1 + 0.18 * sin(c * 180deg)) : 1;
+    // Check: drawn along its two strokes over the last 50 %.
+    property <float> d: max(0, min(1, (p - 0.5) / 0.5)) * 12.73;
+    // In a 20-unit box with the circle (radius 8.4) in its middle.
+    property <string> check: d >= 12.73 ? "M6.3 10.34l2.44 2.44 4.96-5.29"
+        : d <= 4.1 ? "M6.3 10.34l" + (2.44 * d / 4.1) + " " + (2.44 * d / 4.1)
+        : "M6.3 10.34l2.44 2.44l" + (4.96 * (d - 4.1) / 8.63) + " " + (-5.29 * (d - 4.1) / 8.63);
+    property <float> r: 8.4 * scale;
     // A filled circle a little smaller than the box, with a thin check (as the design).
+    // Drawn as a path: a rounded rectangle of a fractional size comes out
+    // squarish in the software renderer.
     if root.state == 2: Rectangle {
-        width: parent.width * 0.84;
-        height: self.width;
-        border-radius: self.width / 2;
-        background: Theme.green;
         Path {
             width: 100%;
             height: 100%;
             viewbox-width: 20;
             viewbox-height: 20;
-            commands: "M5.6 10.4l2.9 2.9 5.9-6.3";
+            commands: "M 10 " + (10 - root.r) + " A " + root.r + " " + root.r + " 0 1 1 9.99 " + (10 - root.r) + " Z";
+            fill: Theme.green;
+        }
+        if root.d > 0: Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: 20;
+            viewbox-height: 20;
+            commands: root.check;
             stroke: Theme.panel.with-alpha(1);
             stroke-width: 1.7px;
             stroke-line-cap: round;
@@ -502,9 +560,10 @@ export component PhoneIcon inherits Path {
 // Pulses three times around the window's edge (a notification).
 export component Glow inherits Rectangle {
     in property <color> tint;
+    in property <int> pulses: 3; // 600 ms each
     property <float> k: 0;
-    init => { k = 3; }
-    animate k { duration: 1800ms; easing: linear; }
+    init => { k = pulses; }
+    animate k { duration: root.pulses * 600ms; easing: linear; }
     property <float> a: 0.5 - 0.5 * cos(k * 360deg);
     border-radius: 8px;
     border-width: 2px;

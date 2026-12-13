@@ -50,6 +50,10 @@ export struct Tr {
     allow: string,
     deny: string,
     may-run: string,
+    light-hint: string,
+    g-perf: string,
+    anim-off: string,
+    anim-off-hint: string,
     corner: string,
     language: string,
     theme: string,
@@ -220,6 +224,7 @@ export component AppWindow inherits Window {
     in property <int> s-width;
     in property <int> s-zoom;
     in property <int> s-anim-fps;
+    in property <bool> s-anim-off;
     in property <int> s-weekly;
     in property <int> s-auto-collapse;
     in property <int> s-filter;
@@ -232,6 +237,7 @@ export component AppWindow inherits Window {
     in property <string> alert-text;
     in property <int> alert-level; // 1 amber, 2 red
     in property <bool> glowing;
+    in property <int> glow-pulses: 3;
     in property <int> glow-kind; // 1 asks, 2 done, 3 limit
 
     callback expand();
@@ -1318,7 +1324,7 @@ export component AppWindow inherits Window {
                     icon: "M12 22a10 10 0 1 1 10-10c0 2.2-1.8 3-3.5 3H16a2 2 0 0 0-1.5 3.3A2 2 0 0 1 13 22z M7.5 10.5h.01 M12 7.5h.01 M16.5 10.5h.01";
                     ChoiceRow { text: root.tr.language; items: ["English", "Hrvatski"]; icons: [root.flag-en, root.flag-hr]; current: 1 - root.s-lang; selected(i) => { root.set-lang(1 - i); } }
                     Sep {}
-                    ChoiceRow { text: root.tr.theme; items: [root.tr.theme-system, root.tr.theme-dark, root.tr.theme-light]; current: root.theme-mode; selected(i) => { root.set-theme(i); } }
+                    ChoiceRow { text: root.tr.theme; hint: root.theme-mode == 2 ? root.tr.light-hint : ""; items: [root.tr.theme-system, root.tr.theme-dark, root.tr.theme-light]; current: root.theme-mode; selected(i) => { root.set-theme(i); } }
                     Sep {}
                     VerticalLayout {
                         padding-left: 12px;
@@ -1339,8 +1345,6 @@ export component AppWindow inherits Window {
                         }
                         Text { text: root.tr.opacity-hint; font-size: 10.5px; color: Theme.muted; wrap: word-wrap; }
                     }
-                    Sep {}
-                    ChoiceRow { text: root.tr.anim-fps; hint: root.tr.anim-fps-hint; items: ["60", "30", "15"]; current: root.s-anim-fps; selected(i) => { root.set-int("anim-fps", i); } }
                 }
 
                 Group {
@@ -1437,6 +1441,15 @@ export component AppWindow inherits Window {
                 }
 
                 Group {
+                    title: root.tr.g-perf;
+                    // gauge
+                    icon: "M12 14l4-4 M3.5 18a10 10 0 1 1 17 0z";
+                    ToggleRow { text: root.tr.anim-off; hint: root.tr.anim-off-hint; on: root.s-anim-off; toggled(v) => { root.set-bool("anim-off", v); } }
+                    if !root.s-anim-off: Sep {}
+                    if !root.s-anim-off: ChoiceRow { text: root.tr.anim-fps; hint: root.tr.anim-fps-hint; items: ["60", "30", "15"]; current: root.s-anim-fps; selected(i) => { root.set-int("anim-fps", i); } }
+                }
+
+                Group {
                     title: root.tr.g-system;
                     icon: "M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z M8 20h8 M12 16v4";
                     ToggleRow { text: root.tr.autostart; on: root.s-autostart; toggled(v) => { root.set-bool("autostart", v); } }
@@ -1481,5 +1494,6 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         tint: root.glow-kind == 3 ? Theme.red : (root.glow-kind == 1 ? Theme.amber : Theme.green);
+        pulses: root.glow-pulses;
     }
 }

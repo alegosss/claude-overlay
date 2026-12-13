@@ -17,6 +17,8 @@ pub enum Notice {
     Ask,
     Done,
     Limit,
+    /// One request was answered and another one is already waiting.
+    Next,
 }
 
 /// Limit warning shown as a banner until clicked away.
@@ -493,7 +495,12 @@ impl State {
             self.next_steps.remove(sid);
         }
         let next_step = if event == "Stop" && wants_answer && self.settings.next_steps {
-            self.next_steps.remove(sid)
+            // No suggestion box, but the reply ends with a question: ask that
+            // (only when the turn is really over, not waiting on its own work).
+            self.next_steps.remove(sid).or_else(|| {
+                let msg = p["last_assistant_message"].as_str().unwrap_or("");
+                if background.is_empty() { closing_question(msg, self.settings.lang) } else { None }
+            })
         } else {
             None
         };
@@ -752,6 +759,14 @@ impl State {
             p.answer = Some(a);
             let sid = p.session_id.clone();
             self.mark_running(&sid);
+            self.note_next();
+        }
+    }
+
+    /// A short pulse when the answered request leaves another one waiting.
+    fn note_next(&mut self) {
+        if self.open_pending().is_some() {
+            self.notices.push(Notice::Next);
         }
     }
 
@@ -775,6 +790,7 @@ impl State {
             p.answer = Some(value);
             let sid = p.session_id.clone();
             self.mark_running(&sid);
+            self.note_next();
         }
     }
 
@@ -783,7 +799,9 @@ impl State {
     pub fn hand_back(&mut self) -> Option<String> {
         let p = self.open_pending_mut()?;
         p.answer = Some(json!({ "open_app": true }));
-        Some(p.session_id.clone())
+        let sid = p.session_id.clone();
+        self.note_next();
+        Some(sid)
     }
 }
 
@@ -806,6 +824,42 @@ fn wrap_up(input: &Value) -> Option<(String, Vec<(String, String)>)> {
 }
 
 /// Button text for the desktop app's own actions ("commit", "create_pr", ...).
+/// The question a reply ends with, as (question, options): the last line of
+/// its last paragraph when it ends with "?". Options are the choices the
+/// question lists after a colon ("…: 1, 2 or 3?"), otherwise Yes / No
+/// ("A or B?" without a colon can't be split reliably). The overlay always
+/// adds "Other".
+fn closing_question(msg: &str, lang: u8) -> Option<(String, Vec<(String, String)>)> {
+    let last = msg.trim().rsplit("\n\n").next()?.lines().last()?;
+    let q = last.replace("**", "").replace('`', "").trim().trim_start_matches(['#', '>', '-', '*', ' ']).trim().to_string();
+    if !q.ends_with('?') || q.chars().count() > 240 || q.chars().count() < 4 {
+        return None;
+    }
+    let body = q.trim_end_matches('?').trim();
+    let split = |t: &str| -> Vec<String> {
+        t.split([',', ';'])
+            .flat_map(|x| x.split(" ili ").flat_map(|y| y.split(" or ")))
+            .map(|x| x.trim().trim_matches(['"', '„', '“', '”', '\'']).trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect()
+    };
+    let upper = |x: &str| {
+        let mut c = x.chars();
+        c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+    };
+    let mut opts: Vec<String> = Vec::new();
+    if let Some((_, list)) = body.rsplit_once(':') {
+        let v = split(list);
+        if (2..=4).contains(&v.len()) && v.iter().all(|x| x.chars().count() <= 40) {
+            opts = v;
+        }
+    }
+    if opts.is_empty() {
+        opts = if lang == 0 { vec!["Da".into(), "Ne".into()] } else { vec!["Yes".into(), "No".into()] };
+    }
+    Some((q, opts.iter().map(|o| (upper(o), String::new())).collect()))
+}
+
 fn action_label(a: &str) -> String {
     match a {
         "commit" => "Commit".into(),

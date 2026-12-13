@@ -59,14 +59,15 @@ pub struct Settings {
     pub filter: u8,               // 0 all, 1 VS Code, 2 Desktop, 3 CLI
     pub next_steps: bool,         // answer Claude's end-of-turn suggestions too
     pub anim_fps: u8,             // spinner frame rate: 0 = 60, 1 = 30, 2 = 15
+    pub anim_off: bool,           // no animations at all (spinners, pulsing dots, transitions)
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { lang: 1, theme: 0, corner: 1, answer: true, wait: 1, sound: true, expanded: true, click_through: false, opacity_pct: 100, blur: false,
+        Settings { lang: 1, theme: 1, corner: 1, answer: true, wait: 1, sound: true, expanded: true, click_through: false, opacity_pct: 75, blur: false,
             notify_ask: true, notify_done: true, limit_warn: true, limit_eta: true,
             show_duration: true, show_title: false, stuck: 2, free_move: false, pos: None, pos_bottom: false,
-            hotkey: 1, hide_fullscreen: 1, compact: 1, order: 0, done_keep: 2, width: 1, zoom: 0, weekly: 1, auto_collapse: 0, filter: 0, next_steps: true, anim_fps: 0,
+            hotkey: 1, hide_fullscreen: 1, compact: 1, order: 0, done_keep: 2, width: 1, zoom: 0, weekly: 1, auto_collapse: 0, filter: 0, next_steps: true, anim_fps: 0, anim_off: false,
         }
     }
 }

@@ -209,25 +209,53 @@ fn notify(app: &AppWindow, state: &Shared) {
     }
     let n: Vec<model::Notice> = std::mem::take(&mut st.notices);
     use model::Notice::*;
-    let kind = if n.contains(&Limit) { 3 } else if n.contains(&Ask) { 1 } else { 2 };
+    // Three pulses for something new; one short pulse when an answered
+    // request leaves the next one waiting.
+    let (kind, pulses) = if n.contains(&Limit) {
+        (3, 3)
+    } else if n.contains(&Ask) {
+        (1, 3)
+    } else if n.contains(&Done) {
+        (2, 3)
+    } else {
+        (1, 1)
+    };
     if n.contains(&Ask) {
         st.user_hidden = false;
     }
-    let sound = st.settings.sound;
+    let sound = st.settings.sound && pulses == 3;
     drop(st);
-    app.set_glow_kind(kind);
-    if !app.get_glowing() {
-        app.set_glowing(true);
-        let weak = app.as_weak();
-        slint::Timer::single_shot(Duration::from_millis(1900), move || {
-            if let Some(app) = weak.upgrade() {
-                app.set_glowing(false);
-            }
-        });
-    }
+    glow(app, kind, pulses);
     if sound {
         win::beep();
     }
+}
+
+thread_local! {
+    static GLOW_END: slint::Timer = slint::Timer::default();
+}
+
+/// Starts the glow from the beginning, also when one is already running
+/// (several notices at once still give one glow).
+fn glow(app: &AppWindow, kind: i32, pulses: i32) {
+    app.set_glowing(false);
+    app.set_glow_kind(kind);
+    app.set_glow_pulses(pulses);
+    // Off for a frame, so the glow element is made again and starts over.
+    let weak = app.as_weak();
+    slint::Timer::single_shot(Duration::from_millis(30), move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_glowing(true);
+        }
+    });
+    let weak = app.as_weak();
+    GLOW_END.with(|t| {
+        t.start(slint::TimerMode::SingleShot, Duration::from_millis(30 + 600 * pulses as u64 + 100), move || {
+            if let Some(app) = weak.upgrade() {
+                app.set_glowing(false);
+            }
+        })
+    });
 }
 
 /// The global shortcut: show / hide, or focus a waiting question.
@@ -371,7 +399,7 @@ pub fn refresh(app: &AppWindow, state: &Shared) {
     let visible = st.visible();
     // Pulsing dots: a working or waiting session's, and the one above a
     // question or permission. About 15 frames a second.
-    let shown = visible && view != 4;
+    let shown = visible && view != 4 && !st.settings.anim_off;
     let pulse = matches!(view, 2 | 3) || st.sessions.iter().any(|s| s.status <= model::WAITING);
     run_clock(&DOT_CLOCK, app, (shown && pulse).then_some(Duration::from_millis(66)), |a, ms| a.global::<Theme>().set_clock(ms));
     // The spinner (running step of an open task list, or of the collapsed
@@ -427,7 +455,10 @@ fn show_settings(app: &AppWindow, st: &State) {
     app.set_s_filter(st.settings.filter as i32);
     app.set_s_next(st.settings.next_steps);
     app.set_s_anim_fps(st.settings.anim_fps as i32);
-    app.global::<Theme>().set_spin_fps(st.settings.spin_fps());
+    app.set_s_anim_off(st.settings.anim_off);
+    // No animations: 0 keeps the spinner on its clock, which then does not run.
+    app.global::<Theme>().set_spin_fps(if st.settings.anim_off { 0 } else { st.settings.spin_fps() });
+    app.global::<Theme>().set_anim_off(st.settings.anim_off);
     app.set_win_width(st.settings.width_px());
     // In a bottom corner the overlay grows upwards: the arrows follow.
     app.set_grows_up(if st.settings.free_move { st.settings.pos_bottom } else { st.settings.corner >= 2 });
@@ -626,6 +657,8 @@ fn act<F: Fn(&mut State) + 'static>(app: &AppWindow, state: &Shared, f: F) -> im
     move || {
         f(&mut st.lock().unwrap());
         if let Some(app) = weak.upgrade() {
+            // An answer given here can leave the next request waiting: pulse once.
+            notify(&app, &st);
             refresh(&app, &st);
         }
     }
@@ -638,6 +671,7 @@ fn act1<T, F: Fn(&mut State, T) + 'static>(app: &AppWindow, state: &Shared, f: F
     move |v| {
         f(&mut st.lock().unwrap(), v);
         if let Some(app) = weak.upgrade() {
+            notify(&app, &st);
             refresh(&app, &st);
         }
     }
@@ -714,6 +748,7 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
             "duration" => st.show_duration = v,
             "title" => st.show_title = v,
             "next-steps" => st.next_steps = v,
+            "anim-off" => st.anim_off = v,
             "autostart" => {
                 win::set_autostart(v);
                 s.autostart = win::autostart_on();
@@ -864,6 +899,7 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
                 drop(s);
                 if let Some(app) = weak.upgrade() {
                     app.set_q_other(clean.into());
+                    notify(&app, &st);
                     refresh(&app, &st);
                 }
                 return;
