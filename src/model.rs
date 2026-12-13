@@ -113,9 +113,11 @@ impl Plan {
 }
 
 /// The Stop event's background tasks that are real work the session waits
-/// for. An "MCP task" is a standing watch (live updates for an artifact and
-/// the like) that can run for hours: the turn itself is over. Tasks that have
-/// already ended can still be listed until the session hears of them.
+/// for and that wake it when they finish: a shell command, a subagent, a
+/// monitor or a workflow. Others (an "MCP task" watch that runs for hours,
+/// a teammate, a cloud session, types Claude Code adds later) don't keep the
+/// session "working": the turn itself is over. Tasks that have already ended
+/// can still be listed until the session hears of them.
 fn background_work(p: &Value) -> Vec<Value> {
     let ended = |t: &Value| {
         matches!(
@@ -125,7 +127,12 @@ fn background_work(p: &Value) -> Vec<Value> {
     };
     p["background_tasks"]
         .as_array()
-        .map(|a| a.iter().filter(|t| t["type"].as_str() != Some("MCP task") && !ended(t)).cloned().collect())
+        .map(|a| {
+            a.iter()
+                .filter(|t| matches!(t["type"].as_str().unwrap_or(""), "shell" | "subagent" | "monitor" | "workflow") && !ended(t))
+                .cloned()
+                .collect()
+        })
         .unwrap_or_default()
 }
 

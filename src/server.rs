@@ -49,7 +49,12 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
                 let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
                 let p = &v["payload"];
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("debug.log")) {
-                    let _ = writeln!(f, "{} {} {} {} {}", url, v["entry"], p["hook_event_name"], p["tool_name"], p["session_id"]);
+                    // A stop's background tasks decide "working" or "done": log their type and status.
+                    let bg: Vec<String> = p["background_tasks"]
+                        .as_array()
+                        .map(|a| a.iter().map(|t| format!("{}:{}", t["type"].as_str().unwrap_or("?"), t["status"].as_str().unwrap_or("?"))).collect())
+                        .unwrap_or_default();
+                    let _ = writeln!(f, "{} {} {} {} {}{}", url, v["entry"], p["hook_event_name"], p["tool_name"], p["session_id"], if bg.is_empty() { String::new() } else { format!(" bg=[{}]", bg.join(",")) });
                 }
             }
             // Test hooks for the updater (they need the window as well); debug builds only.
