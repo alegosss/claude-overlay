@@ -26,7 +26,8 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
     let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(0);
     let token = random_token();
     let info = json!({ "port": port, "token": token, "pid": std::process::id() });
-    let _ = std::fs::write(crate::model::data_dir().join("server.json"), info.to_string());
+    let dir = crate::model::data_dir();
+    let _ = std::fs::write(dir.join("server.json"), info.to_string());
 
     std::thread::spawn(move || {
         for mut req in server.incoming_requests() {
@@ -43,11 +44,11 @@ pub fn start(state: Shared, weak: slint::Weak<AppWindow>) {
             let url = req.url().to_string();
             let method = req.method().clone();
             // Troubleshooting log: create %APPDATA%\claude-overlay\debug.flag to turn it on.
-            if cfg!(debug_assertions) || crate::model::data_dir().join("debug.flag").exists() {
+            if cfg!(debug_assertions) || dir.join("debug.flag").exists() {
                 use std::io::Write;
                 let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
                 let p = &v["payload"];
-                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::model::data_dir().join("debug.log")) {
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("debug.log")) {
                     let _ = writeln!(f, "{} {} {} {} {}", url, v["entry"], p["hook_event_name"], p["tool_name"], p["session_id"]);
                 }
             }
