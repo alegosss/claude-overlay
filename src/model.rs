@@ -309,15 +309,15 @@ fn apply_plan_tool(plan: &mut Option<Plan>, tool: &str, input: &Value) {
     } else if tool == "TaskUpdate" {
         // Task ids count from 1 in the order the tasks were created.
         let id = input["taskId"].as_str().and_then(|s| s.parse::<usize>().ok()).or(input["taskId"].as_u64().map(|v| v as usize));
-        if let (Some(p), Some(k)) = (plan.as_mut(), id) {
-            if let Some(it) = p.items.get_mut(k.wrapping_sub(1)) {
-                if let Some(st) = input["status"].as_str() {
-                    it.1 = task_state(st);
-                }
-                let subj = text(&input["subject"]);
-                if !subj.is_empty() {
-                    it.0 = subj;
-                }
+        if let (Some(p), Some(k)) = (plan.as_mut(), id)
+            && let Some(it) = p.items.get_mut(k.wrapping_sub(1))
+        {
+            if let Some(st) = input["status"].as_str() {
+                it.1 = task_state(st);
+            }
+            let subj = text(&input["subject"]);
+            if !subj.is_empty() {
+                it.0 = subj;
             }
         }
     }
@@ -716,11 +716,7 @@ impl State {
                             s.activity = Activity::Text(msg);
                         }
                     }
-                    "idle_prompt" => {
-                        if s.status != ERROR {
-                            s.status = DONE;
-                        }
-                    }
+                    "idle_prompt" if s.status != ERROR => s.status = DONE,
                     _ => {}
                 }
             }
@@ -908,12 +904,12 @@ impl State {
 
     /// Allow / deny / always allow the open permission request.
     pub fn answer_permission(&mut self, value: Value) {
-        if let Some(p) = self.open_pending_mut() {
-            if matches!(p.kind, PendingKind::Permission { .. }) {
-                p.answer = Some(value);
-                let sid = p.session_id.clone();
-                self.mark_running(&sid);
-            }
+        if let Some(p) = self.open_pending_mut()
+            && matches!(p.kind, PendingKind::Permission { .. })
+        {
+            p.answer = Some(value);
+            let sid = p.session_id.clone();
+            self.mark_running(&sid);
         }
     }
 

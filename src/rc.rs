@@ -4,6 +4,7 @@
 //!   (VS Code, desktop app and terminal alike);
 //! - the Claude desktop app: one file per session under
 //!   %APPDATA%\Claude\claude-code-sessions with `remoteControlUserEnabled`.
+//!
 //! The same files carry each session's title as the app shows it
 //! (`name` in Claude Code's record, `title` in the desktop app's).
 //! A background thread re-reads only the files that changed.

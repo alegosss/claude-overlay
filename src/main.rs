@@ -96,14 +96,14 @@ fn main() {
                     s.fs_busy = busy;
                     changed = true;
                 }
-                if s.settings.free_move {
-                    if let Some(app) = weak.upgrade() {
-                        let (x, y, b) = win::current_anchor(&app);
-                        if s.settings.pos != Some((x, y)) || s.settings.pos_bottom != b {
-                            s.settings.pos = Some((x, y));
-                            s.settings.pos_bottom = b;
-                            s.settings.save();
-                        }
+                if s.settings.free_move
+                    && let Some(app) = weak.upgrade()
+                {
+                    let (x, y, b) = win::current_anchor(&app);
+                    if s.settings.pos != Some((x, y)) || s.settings.pos_bottom != b {
+                        s.settings.pos = Some((x, y));
+                        s.settings.pos_bottom = b;
+                        s.settings.save();
                     }
                 }
             }
@@ -130,10 +130,10 @@ fn main() {
                 let now = model::now_unix();
                 [s.limits.five, s.limits.seven].iter().flatten().any(|w| (0..=61).contains(&(w.resets_at - now)))
             };
-            if changed || near_reset || ticks % 10 == 0 {
-                if let Some(app) = weak.upgrade() {
-                    refresh(&app, &st);
-                }
+            if (changed || near_reset || ticks.is_multiple_of(10))
+                && let Some(app) = weak.upgrade()
+            {
+                refresh(&app, &st);
             }
         });
     }
@@ -633,10 +633,10 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
         let weak = app.as_weak();
         let st = state.clone();
         move || {
-            if st.lock().unwrap().settings.free_move {
-                if let Some(app) = weak.upgrade() {
-                    win::drag(&app);
-                }
+            if st.lock().unwrap().settings.free_move
+                && let Some(app) = weak.upgrade()
+            {
+                win::drag(&app);
             }
         }
     });
@@ -820,10 +820,8 @@ fn wire_callbacks(app: &AppWindow, state: &Shared) {
                 return;
             }
             let changed = st.lock().unwrap().set_other(&text);
-            if changed {
-                if let Some(app) = weak.upgrade() {
-                    refresh(&app, &st);
-                }
+            if changed && let Some(app) = weak.upgrade() {
+                refresh(&app, &st);
             }
         });
     }

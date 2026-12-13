@@ -180,8 +180,7 @@ pub fn run(start: Start) -> After {
     }
     let _ = slint::run_event_loop();
     let _ = w.hide();
-    let a = *after.lock().unwrap();
-    a
+    *after.lock().unwrap()
 }
 
 fn options(w: &SetupWindow) -> Options {

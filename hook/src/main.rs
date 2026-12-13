@@ -205,10 +205,10 @@ fn main() {
         }})
     } else if answer["behavior"] == "allow" {
         let mut decision = json!({ "behavior": "allow" });
-        if answer["always"].as_bool() == Some(true) {
-            if let Some(sugg) = payload.get("permission_suggestions").filter(|v| v.is_array()) {
-                decision["updatedPermissions"] = sugg.clone();
-            }
+        if answer["always"].as_bool() == Some(true)
+            && let Some(sugg) = payload.get("permission_suggestions").filter(|v| v.is_array())
+        {
+            decision["updatedPermissions"] = sugg.clone();
         }
         json!({ "hookSpecificOutput": { "hookEventName": "PermissionRequest", "decision": decision } })
     } else {

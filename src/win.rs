@@ -199,7 +199,7 @@ pub fn place(app: &AppWindow, corner: u8, free: Option<(i32, i32, bool)>) {
             (x.clamp(wa.left, (wa.right - w).max(wa.left)), y.clamp(wa.top, (wa.bottom - h).max(wa.top)))
         }
         None => (
-            if corner % 2 == 0 { wa.left + margin } else { wa.right - w - margin },
+            if corner.is_multiple_of(2) { wa.left + margin } else { wa.right - w - margin },
             if corner < 2 { wa.top + margin } else { wa.bottom - h - margin },
         ),
     };
